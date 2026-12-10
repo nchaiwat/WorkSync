@@ -71,7 +71,7 @@ export default function SessionSecurityGuard() {
       /* ignore */
     }
 
-    // Load Idle Timeout configuration from backend
+    // Load Idle Timeout & CIAM configuration from backend
     getSsoConfig()
       .then((cfg) => {
         const mins = Number(cfg?.idle_timeout_minutes);
@@ -81,6 +81,17 @@ export default function SessionSecurityGuard() {
         }
         if (!isNaN(warn) && warn >= 10) {
           setWarningSeconds(warn);
+        }
+        try {
+          if (cfg?.ciam_base_url) {
+            localStorage.setItem('app_ciam_base_url', String(cfg.ciam_base_url).replace(/\/+$/, ''));
+          }
+          localStorage.setItem(
+            'app_ciam_sso_active',
+            String(Boolean(cfg?.sso_enabled) && !Boolean(cfg?.break_glass_active)),
+          );
+        } catch {
+          /* ignore */
         }
       })
       .catch(() => {

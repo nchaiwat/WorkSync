@@ -40,6 +40,7 @@ services:
         condition: service_healthy
     volumes:
       - api_uploads:/app/uploads
+      - ./docs/blueprint:/app/docs/blueprint:ro
     networks:
       - worksync-network
 

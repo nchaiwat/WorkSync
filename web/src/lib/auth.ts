@@ -18,6 +18,22 @@ export function getOrCreateDeviceToken(): string {
   return token;
 }
 
+export async function getLoginChallenge(): Promise<{
+  challenge_token: string;
+  server_ts_ms: number;
+  min_elapsed_ms: number;
+} | null> {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/auth/login-challenge`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export async function login(
   identifier: string,
   password: string,
@@ -25,7 +41,8 @@ export async function login(
   botDefense?: {
     corporate_fax?: string;
     security_honey?: string;
-    form_render_ts?: number;
+    login_challenge?: string;
+    client_elapsed_ms?: number;
   },
 ) {
   const device_token = getOrCreateDeviceToken();
@@ -41,7 +58,10 @@ export async function login(
   if (botDefense) {
     if (botDefense.corporate_fax) payload.corporate_fax = botDefense.corporate_fax;
     if (botDefense.security_honey) payload.security_honey = botDefense.security_honey;
-    if (botDefense.form_render_ts) payload.form_render_ts = botDefense.form_render_ts;
+    if (botDefense.login_challenge) payload.login_challenge = botDefense.login_challenge;
+    if (botDefense.client_elapsed_ms !== undefined) {
+      payload.client_elapsed_ms = botDefense.client_elapsed_ms;
+    }
   }
 
   const res = await fetch(`${API_BASE}/auth/login`, {
@@ -64,7 +84,9 @@ export async function login(
     } catch {
       // Fallback
     }
-    throw new Error(errorMsg);
+    const err = new Error(errorMsg) as Error & { challengeExpired?: boolean };
+    err.challengeExpired = res.headers.get('x-challenge-expired') === '1';
+    throw err;
   }
 
   const data = await res.json();
@@ -181,12 +203,15 @@ export async function pingSession(token: string) {
 
 function clearAuthClientStorage() {
   document.cookie = 'directus_token=; path=/; max-age=0';
+  document.cookie = 'worksync_token=; path=/; max-age=0';
   document.cookie = 'directus_refresh=; path=/; max-age=0';
   document.cookie = 'directus_username=; path=/; max-age=0';
   document.cookie = 'directus_first_name=; path=/; max-age=0';
   if (typeof window !== 'undefined') {
     localStorage.removeItem('app_auth_provider');
     localStorage.removeItem('worksync_last_activity_ts');
+    sessionStorage.removeItem('sso_code_verifier');
+    sessionStorage.removeItem('sso_state');
   }
 }
 
@@ -211,10 +236,20 @@ export function notifyLogout(reason: 'manual' | 'idle_timeout' = 'manual', usern
 
 export function logoutIdleTimeout(redirectPath?: string) {
   if (typeof window === 'undefined') return;
+  const ciamBaseUrl = (localStorage.getItem('app_ciam_base_url') || '').trim().replace(/\/+$/, '');
+  const ssoActive = localStorage.getItem('app_ciam_sso_active');
+
   notifyLogout('idle_timeout');
   clearAuthClientStorage();
+
   const target = redirectPath || window.location.pathname || '/';
-  window.location.href = `/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(target)}`;
+  const spokeLoginUrl = `${window.location.origin}/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(target)}`;
+
+  if (ciamBaseUrl && ssoActive !== 'false') {
+    window.location.href = `${ciamBaseUrl}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
+  } else {
+    window.location.href = `/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(target)}`;
+  }
 }
 
 export function logout() {
@@ -456,6 +491,35 @@ export const admin = {
     }
     return await res.json();
   },
+
+  // ─── System Blueprint Admin API (Section 15 / v2.16.0) ───────────────────
+  async getSystemBlueprint(token: string) {
+    const res = await fetch(`${API_BASE}/api/v1/system/blueprint`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'ไม่สามารถดึงเอกสาร System Blueprint ได้');
+    }
+    return await res.json();
+  },
+
+  async exportSystemBlueprint(token: string): Promise<{ blob: Blob; filename: string }> {
+    const res = await fetch(`${API_BASE}/api/v1/system/blueprint/export`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'ไม่สามารถส่งออกเอกสาร System Blueprint ได้');
+    }
+    const disposition = res.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const filename = match?.[1] || `WORKSYNC_SYSTEM_BLUEPRINT_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.md`;
+    const blob = await res.blob();
+    return { blob, filename };
+  },
 };
 
 // ─── SSO Public Functions ───────────────────────────────────────────
@@ -498,11 +562,18 @@ export async function getSsoConfig() {
 }
 
 
-export async function getSsoAuthorizeUrl(redirectUri: string) {
+export async function getSsoAuthorizeUrl(
+  redirectUri: string,
+  options?: { prompt?: string; reason?: string },
+) {
   const res = await fetch(`${API_BASE}/auth/sso/authorize-url`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ redirect_uri: redirectUri }),
+    body: JSON.stringify({
+      redirect_uri: redirectUri,
+      ...(options?.prompt ? { prompt: options.prompt } : {}),
+      ...(options?.reason ? { reason: options.reason } : {}),
+    }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

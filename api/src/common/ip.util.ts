@@ -1,4 +1,4 @@
-export const CIAM_FRAMEWORK_VERSION = '2.15.0';
+export const CIAM_FRAMEWORK_VERSION = '2.17.0';
 export const SYSTEM_IP_FALLBACK = '127.0.0.1 (SYSTEM)';
 
 /**
@@ -22,12 +22,13 @@ export function normalizeIp(raw?: string | string[] | null): string {
 
 /**
  * Extract real client IP from standard HTTP/Reverse Proxy headers:
- * x-forwarded-for (first hop) -> x-real-ip -> socket.remoteAddress -> req.ip -> SYSTEM_IP_FALLBACK
+ * cf-connecting-ip -> x-forwarded-for (first hop) -> x-real-ip -> socket.remoteAddress -> req.ip -> SYSTEM_IP_FALLBACK
  */
 export function extractClientIp(req?: any): string {
   if (!req) return SYSTEM_IP_FALLBACK;
   const headers = req.headers || {};
   const raw =
+    headers['cf-connecting-ip'] ||
     headers['x-forwarded-for'] ||
     headers['x-real-ip'] ||
     req.socket?.remoteAddress ||

@@ -1,6 +1,6 @@
 # WorkSync — Handover & Continuation Guide (HANDOFF.md)
-**อัปเดตล่าสุด:** 27 พฤศจิกายน 2026  
-**สถานะโปรเจกต์:** Production Ready / Central IAM Enterprise Integration Specification v2.15.0 Full Compliance  
+**อัปเดตล่าสุด:** 10 ธันวาคม 2026  
+**สถานะโปรเจกต์:** Production Ready / Central IAM Enterprise Integration Specification v2.17.0 Full Compliance  
 **Git Branch:** `main` (Synced with `origin/main` — Base Commit `d717f80`)
 
 ---
@@ -9,7 +9,7 @@
 
 **WorkSync** คือระบบบริหารจัดการภารกิจและติดตามงาน (Task Tracking & Enterprise Collaboration Platform) แบบ Real-time ที่พัฒนาขึ้นเพื่อตอบโจทย์การทำงานในองค์กร Window Asia รองรับการใช้งานเต็มรูปแบบทั้งบน **Desktop Web** และ **Mobile PWA (Progressive Web App)** 
 
-ระบบเชื่อมต่อกับระบบยืนยันตัวตนกลาง **Window Asia Central IAM (Mode A: Cloud Two-Way)** อย่างสมบูรณ์แบบตามข้อกำหนดมาตรฐานกลาง **v2.15.0** ผ่าน OAuth 2.0 (PKCE S256) และ RS256 JWKS มีระบบกู้คืนฉุกเฉิน (Break-Glass Mode), ระบบป้องกันบอท 3 ชั้น (3-Layer In-App Bot Defense), ระบบหมุนเวียนรหัสผ่านท้องถิ่น 90 วัน, ระบบตัดเซสชันอัตโนมัติแบบกำหนดเวลาได้รายแอป (**Configurable Per-App Idle Timeout + Dual-Timer Session Architecture**), การบังคับบันทึก **Client IP Address** ใน `transaction_logs` ทุกเหตุการณ์, ผู้ช่วยอัจฉริยะ **WorkSync Copilot (In-App AI)** แบบ Multi-Provider และระบบสรุปงานประจำวันผ่านอีเมล (Daily Email Digest)
+ระบบเชื่อมต่อกับระบบยืนยันตัวตนกลาง **Window Asia Central IAM (Mode A: Cloud Two-Way)** อย่างสมบูรณ์แบบตามข้อกำหนดมาตรฐานกลาง **v2.17.0** ผ่าน OAuth 2.0 (PKCE S256) และ RS256 JWKS มีระบบกู้คืนฉุกเฉิน (Break-Glass Mode), ระบบป้องกันบอท 3 ชั้นพร้อม Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`), ระบบหมุนเวียนรหัสผ่านท้องถิ่น 90 วัน, ระบบตัดเซสชันอัตโนมัติแบบกำหนดเวลาได้รายแอป (**Configurable Per-App Idle Timeout + Dual-Timer + Coordinated SSO Logout & `prompt=login`**), เอกสารพิมพ์เขียวระบบในแอป (**System Blueprint Docs-as-Code**), การบังคับบันทึก **Client IP Address** ใน `transaction_logs` ทุกเหตุการณ์, ผู้ช่วยอัจฉริยะ **WorkSync Copilot (In-App AI)** แบบ Multi-Provider และระบบสรุปงานประจำวันผ่านอีเมล (Daily Email Digest)
 
 ### 🛠️ เทคโนโลยีหลักในระบบ (Tech Stack)
 - **Backend API:** NestJS 10/11 (TypeScript), Prisma ORM v5.22.0
@@ -19,11 +19,12 @@
 - **Email Engine:** Nodemailer + SMTP Config (Zero `.env` Dynamic Settings ผ่านฐานข้อมูล)
 - **Audio & Visual FX:** Web Audio API Sound Synthesizer + HTML5 Canvas Confetti (Zero External Audio Assets)
 - **Authentication & Security:**
-  - Window Asia Central IAM (OIDC / OAuth 2.0 PKCE + RS256 JWKS, Framework Handshake `2.15.0`)
-  - รองรับทั้ง **SP-Initiated SSO** และ **IdP-Initiated Portal Launch** (RFC 9700 Compliant Bounce via `/auth/start`)
-  - Dual-Timer Session Security (Hard Limit `ciam_session_ttl_minutes` + Sliding Idle Timeout `ciam_idle_timeout_minutes` + Warning Countdown `ciam_idle_warning_seconds`)
+  - Window Asia Central IAM (OIDC / OAuth 2.0 PKCE + RS256 JWKS, Framework Handshake `2.17.0`)
+  - รองรับทั้ง **SP-Initiated SSO** และ **IdP-Initiated Portal Launch** (RFC 9700 Compliant Bounce via `/auth/start`) พร้อมบังคับ `prompt=login&reason=idle_timeout` หลังเซสชันหมดอายุ
+  - Dual-Timer Session Security + Coordinated SSO Logout (Hard Limit `ciam_session_ttl_minutes` + Sliding Idle Timeout `ciam_idle_timeout_minutes` + Warning Countdown `ciam_idle_warning_seconds` + เคลียร์ Session กลางที่ `${ciam_base_url}/api/v1/oauth/logout`)
   - Local Database Credentials (JWT) พร้อม 90-Day Forced Password Rotation & Global Guard
-  - 3-Layer In-App Bot Defense (Rate Limiter 10 req/min + Honeypot Decoy + Timing Velocity Guard)
+  - 3-Layer In-App Bot Defense (Rate Limiter 10 req/min + Honeypot Decoy + Clock-Skew-Proof Server-Signed HMAC Timing Challenge & Password Manager `autoComplete`)
+  - System Blueprint Docs-as-Code (`docs/blueprint/*.md` + Admin API `GET /api/v1/system/blueprint` & `/export` + Mermaid Viewer)
   - Active Directory Gateway (Fallback สำหรับ Break-Glass Mode)
   - 6-Digit PIN Code สำหรับ Quick Authentication บน Mobile
   - Mandatory Audit Trail Client IP Logging (`transaction_logs.ip_address`)
@@ -66,9 +67,9 @@
 
 ## 🚀 3. ฟังก์ชันและมาตรฐานที่ได้พัฒนาเสร็จสมบูรณ์ (Implemented Features)
 
-### 1. 🔐 Central IAM v2.15.0 (Mode A: Cloud Two-Way) & Directory Governance
-- **Framework Version Handshake (`2.15.0`):** ส่ง `"framework_version": "2.15.0"` และ Header `X-CIAM-Framework-Version: 2.15.0` ใน `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts`
-- **OIDC PKCE S256 & RS256 JWKS:** แลกเปลี่ยน Token และตรวจสอบลายเซ็น ID Token จาก Public Keys ของ Central IAM (`https://ciam.windowasia.com/.well-known/jwks.json`) แบบ Dynamic Caching พร้อมบังคับตรวจสอบ `iss` และ `aud` อย่างเข้มงวด
+### 1. 🔐 Central IAM v2.17.0 (Mode A: Cloud Two-Way) & Directory Governance
+- **Framework Version Handshake (`2.17.0`):** ส่ง `"framework_version": "2.17.0"` และ Header `X-CIAM-Framework-Version: 2.17.0` ใน `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts`
+- **OIDC PKCE S256 & RS256 JWKS:** แลกเปลี่ยน Token และตรวจสอบลายเซ็น ID Token จาก Public Keys ของ Central IAM (`https://ciam.windowasia.com/.well-known/jwks.json`) แบบ Dynamic Caching พร้อมบังคับตรวจสอบ `iss` และ `aud` อย่างเข้มงวด และคืน `403 Forbidden` ทันทีสำหรับบัญชีที่ถูกระงับสิทธิ์ (SSO Callback Inactive Guard)
 - **Callback Break-Glass & Origin IP Guard:** บล็อก Callback ด้วย HTTP `503` หากปิด SSO หรือเปิด Break-Glass Mode, แยกบันทึก `ciam_origin_ip` (จาก Claims / Header `X-CIAM-Origin-IP`) คู่กับ `browser_ip` และ `client_ip`
 - **Username & Claims Mapping + Case-Insensitive Resolution:** ให้ความสำคัญกับ `preferred_username` ก่อน `sub` และค้นหาบัญชีด้วย `mode: Prisma.QueryMode.insensitive` ทั้ง Username และ Email
 - **Least Privilege Auto-Provisioning:** สร้างบัญชีอัตโนมัติในระดับสิทธิ์ต่ำสุด (`Role.USER`) พร้อมดักจับ Race Condition และไม่ปลดล็อกบัญชีที่ถูกระงับสิทธิ์คืนโดยอัตโนมัติ (Inactive Account Guard)
@@ -86,10 +87,10 @@
 - ยกเว้นบัญชี AD/SSO (`is_ad_auth = true`) จากกฎ 90 วัน
 - ติดตามผ่าน `password_changed_at` และ `must_change_password` พร้อมแสดงผล `ForcedPasswordChangeModal` ทั้งตอน Login และในระดับ Global App Shell ผ่าน `SessionSecurityGuard` รวมถึงบังคับใช้เกณฑ์ 6 ข้อเดียวกันในหน้าแก้ไขโปรไฟล์ผู้ใช้ (`web/src/app/page.tsx`)
 
-### 4. 🛡️ 3-Layer In-App Bot Defense (หมวด F)
-- **Layer 1 (Rate Limit):** Sliding-Window 10 requests/min ต่อ IP คืน Header `Retry-After` พร้อม Bypass IP องค์กร (`127.0.0.1`, `192.168.*`, `10.*`, `172.16-31.*`)
+### 4. 🛡️ 3-Layer In-App Bot Defense (หมวด F — v2.16.0)
+- **Layer 1 (Rate Limit):** Sliding-Window 10 requests/min ต่อ IP คืน Header `Retry-After` พร้อม Bypass IP องค์กร (`127.0.0.1`, `192.168.*`, `10.*`, `172.16-31.*`) ครอบคลุมทั้ง `/auth/login`, `/auth/login-pin`, `/auth/sso/callback` และอ่าน `CF-Connecting-IP` เป็นลำดับแรก
 - **Layer 2 (Decoy Honeypots):** ฟิลด์กับดัก `corporate_fax` และ `security_honey` ซ่อนด้วย CSS `left: -9999px` และ `aria-hidden="true"`
-- **Layer 3 (Timing Velocity):** ปฏิเสธการส่งฟอร์มที่เร็วกว่ามนุษย์ทั่วไป (`< 400ms`)
+- **Layer 3 (Clock-Skew-Proof Timing Velocity):** ใช้ Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`) เทียบเวลาฝั่ง Server (`>= 350ms`, `<= 24h`) พร้อม Header `X-Challenge-Expired: 1` และระบุ `autoComplete="username"` / `autoComplete="current-password"` รองรับ Google Password Manager
 
 ### 5. 📱 Responsive Login UI (หมวด 5.2) & Seamless Logout (หมวด 5.3)
 - **Desktop:** แสดงปุ่ม SSO ขนาดกะทัดรัดด้านบน คั่นด้วย `— หรือเข้าสู่ระบบด้วยชื่อผู้ใช้งาน —` ตามด้วยฟอร์ม Username & Password
@@ -115,10 +116,16 @@
 - ตั้งค่า SMTP แบบ Zero `.env` ใน `/admin/settings` (Host, Port, Sender, Password) พร้อมปุ่มทดสอบส่งอีเมลทันที
 - สมาชิกเลือกเปิด/ปิดรับ Daily Email Digest กำหนดเวลา (เช่น `08:30` น.) และเลือกประเภทงานได้ใน Modal โปรไฟล์
 
-### 9. ⏱️ Configurable Idle Session Timeout & Mandatory Audit IP Logging (v2.14.0 – v2.15.0)
+### 9. ⏱️ Configurable Idle Session Timeout, Coordinated SSO Logout & Mandatory Audit IP Logging (v2.14.0 – v2.17.0)
 - **Dual-Timer Session Architecture:** Hard Limit ตาม `ciam_session_ttl_minutes` (480 นาที = 8 ชม.) ควบคู่ Sliding Idle Limit ตาม `ciam_idle_timeout_minutes` (ค่าเริ่มต้น 30 นาที, ปรับได้ 1–1440 นาที) และ `ciam_idle_warning_seconds` (ค่าเริ่มต้น 60 วินาที, ปรับได้ 10–300 วินาที) ตั้งค่าได้ใน `/admin/settings`
+- **Coordinated SSO Logout & `prompt=login` (v2.17.0):** เมื่อเกิด Idle Timeout ระบบจะล้าง Session ฝั่ง WorkSync และนำทางผ่าน `${ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=...` เพื่อเพิกถอน Session กลางที่ Central IAM และเมื่อผู้ใช้กดปุ่ม SSO จากหน้า Login ที่มี `?reason=idle_timeout` จะแนบ `&prompt=login&reason=idle_timeout` บังคับยืนยันรหัสผ่านใหม่เสมอ
 - **Full-Stack Idle Enforcement:** `SessionSecurityGuard` ฝั่ง Frontend (ดัก Activity Events แบบ throttle 1.5s + ซิงก์ข้ามแท็บผ่าน `localStorage` + Warning Countdown Modal + ปุ่ม **[ขยายเวลาใช้งาน]** เรียก `POST /auth/session/ping`) และ `SessionActivityService` + `JwtStrategy` ฝั่ง Backend (Header `X-Session-Expired: idle_timeout` + `POST /auth/logout` + Event Log **TO-01** `session_idle_timeout`)
 - **Mandatory Audit IP (`transaction_logs.ip_address`):** บังคับบันทึก Client IP จริงทุกธุรกรรมผ่าน `extractClientIp` / `extractCiamOriginIp` (หรือ `'127.0.0.1 (SYSTEM)'` สำหรับงานระบบ) พร้อม Index `idx_trans_logs_ip` และแสดงคอลัมน์ **Client IP** ในตาราง Audit Logs หน้า `/admin/settings`
+
+### 10. 📐 In-App System Blueprint & AI Docs-as-Code (หมวด I — v2.16.0)
+- **Docs-as-Code (`docs/blueprint/*.md`):** 5 หมวดมาตรฐาน (Architecture, Business Flows, Functions Catalog, Data & API, ADRs & Gotchas) พร้อม Mermaid Diagrams และ Zero-Secrets 100% (Mount read-only เข้า `worksync-api` ใน `docker-compose.yml`)
+- **Admin-Only Blueprint API & Viewer:** `GET /api/v1/system/blueprint` และ `GET /api/v1/system/blueprint/export` (RBAC เฉพาะ Admin/Auditor พร้อม Audit Log) และแท็บ **System Blueprint (Admin)** ใน `/admin/settings` รองรับค้นหา, Mermaid SVG, Export `.md`, และพิมพ์/Save PDF
+- **AI Rule ("No Doc, No Done"):** กำหนดใน `AGENTS.md` และ `.agents/AGENTS.md` ให้ AI อ่านและอัปเดต `docs/blueprint/*.md` ทุกครั้งที่แก้ไขโค้ด
 
 ---
 
@@ -262,10 +269,11 @@ docker compose restart nextjs-app
 
 เมื่อกลับมาพัฒนาต่อ ให้โฟกัสในประเด็นดังต่อไปนี้:
 
-1. **ทดสอบมาตรฐาน Central IAM v2.15.0 บน Production จริง:**
-   - ตรวจสอบ `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts` (จากหน้า `/applications` บน CIAM) ว่าแสดง `"framework_version": "2.15.0"`
+1. **ทดสอบมาตรฐาน Central IAM v2.17.0 บน Production จริง:**
+   - ตรวจสอบ `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts` (จากหน้า `/applications` บน CIAM) ว่าแสดง `"framework_version": "2.17.0"`
    - ทดสอบ **SP-Initiated SSO** (`/login`), **IdP-Initiated Portal Launch** (`/auth/start`) และ **Break-Glass Guard** (`503` เมื่อเปิด Break-Glass)
-   - ทดสอบ **Idle Session Timeout** (ปรับค่าทดลองใน `/admin/settings` เช่น `2` นาที) ตรวจดู Warning Countdown Modal, ปุ่ม **"ขยายเวลาใช้งาน"** (`POST /auth/session/ping`), การตัดเซสชันอัตโนมัติ, แบนเนอร์บนหน้า Login และบันทึก **TO-01** (`session_idle_timeout`) ในตาราง Audit Logs
+   - ทดสอบ **Coordinated Idle Session Timeout & `prompt=login`** (ปรับค่าทดลองใน `/admin/settings` เช่น `2` นาที) ตรวจดู Warning Countdown Modal, การนำทางไป `${ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout`, การบังคับกรอกรหัสผ่านใหม่เมื่อกด SSO ต่อ และบันทึก **TO-01** (`session_idle_timeout`) ในตาราง Audit Logs
+   - ทดสอบ **Server-Signed HMAC Challenge** (`GET /api/v1/auth/login-challenge`) กับ Google Password Manager และ **System Blueprint (Admin)** ในหน้า `/admin/settings?tab=blueprint` (ตรวจสิทธิ์ User ทั่วไปได้ `403`, Export `.md`, Print PDF)
    - ตรวจสอบคอลัมน์ **Client IP** ใน `transaction_logs` บนหน้า `/admin/settings` ว่าบันทึก IP จริงครบถ้วนไม่มี `NULL` หรือว่าง
 2. **ตั้งค่า In-App AI Copilot กับ External LLM / Local Ollama:**
    - เข้าหน้า `/admin/settings` หัวข้อ **"🤖 3. ผู้ช่วยอัจฉริยะส่วนตัว (In-App AI Copilot)"**

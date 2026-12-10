@@ -46,7 +46,8 @@ function CallbackContent() {
         const result = await ssoCallback(code, codeVerifier, redirectUri, state || undefined);
 
         // Save Auth Cookies
-        document.cookie = `directus_token=${result.access_token}; path=/; max-age=900000; SameSite=Lax`;
+        const tokenMaxAge = Math.max(900, Math.round((result.expires || 28800000) / 1000));
+        document.cookie = `directus_token=${result.access_token}; path=/; max-age=${tokenMaxAge}; SameSite=Lax`;
         document.cookie = `directus_refresh=${result.refresh_token}; path=/; max-age=604800; SameSite=Lax`;
         if (result.user?.username) {
           document.cookie = `directus_username=${encodeURIComponent(result.user.username)}; path=/; max-age=604800; SameSite=Lax`;
@@ -56,13 +57,23 @@ function CallbackContent() {
           document.cookie = `directus_first_name=${encodeURIComponent(result.user.first_name)}; path=/; max-age=604800; SameSite=Lax`;
         }
 
-        // Save auth provider for seamless logout
+        // Save auth provider & dynamic CIAM URLs for seamless logout & idle termination
+        const ciamBase = (
+          result.ciam_base_url ||
+          localStorage.getItem('app_ciam_base_url') ||
+          'https://ciam.windowasia.com'
+        )
+          .trim()
+          .replace(/\/+$/, '');
         localStorage.setItem('app_auth_provider', 'ciam_sso');
-        localStorage.setItem('app_ciam_portal_url', 'https://ciam.windowasia.com/portal');
+        localStorage.setItem('app_ciam_base_url', ciamBase);
+        localStorage.setItem('app_ciam_portal_url', `${ciamBase}/portal`);
+        localStorage.setItem('app_ciam_sso_active', 'true');
 
         // Clean up storage
         sessionStorage.removeItem('sso_code_verifier');
         sessionStorage.removeItem('sso_state');
+        sessionStorage.removeItem('sso_force_reauth');
 
         setStatus('success');
         router.push('/');

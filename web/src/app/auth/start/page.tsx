@@ -12,7 +12,18 @@ export default function SsoStartPage() {
     const initiateSso = async () => {
       try {
         const redirectUri = window.location.origin + '/auth/callback';
-        const data = await getSsoAuthorizeUrl(redirectUri);
+        const search = new URLSearchParams(window.location.search);
+        const reason = search.get('reason') || undefined;
+        const prompt = search.get('prompt') || undefined;
+        const forceReauth =
+          reason === 'idle_timeout' ||
+          prompt === 'login' ||
+          sessionStorage.getItem('sso_force_reauth') === '1';
+
+        const data = await getSsoAuthorizeUrl(
+          redirectUri,
+          forceReauth ? { prompt: 'login', reason: reason || 'idle_timeout' } : undefined,
+        );
 
         // Bind PKCE Verifier & State to browser session (RFC 9700 / RFC 7636)
         sessionStorage.setItem('sso_code_verifier', data.code_verifier);

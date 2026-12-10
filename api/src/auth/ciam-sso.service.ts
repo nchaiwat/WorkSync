@@ -1,6 +1,7 @@
 import {
   Injectable,
   UnauthorizedException,
+  ForbiddenException,
   ServiceUnavailableException,
   Logger,
   BadRequestException,
@@ -51,7 +52,10 @@ export class CiamSsoService {
   }
 
   // ─── Authorize URL ──────────────────────────────────────────────────────
-  async getAuthorizeUrl(redirectUri: string): Promise<AuthorizeUrlResponse> {
+  async getAuthorizeUrl(
+    redirectUri: string,
+    options?: { prompt?: string; reason?: string },
+  ): Promise<AuthorizeUrlResponse> {
     const ssoEnabled = await this.settingsService.getBoolean('ciam_sso_enabled', true);
     const breakGlass = await this.settingsService.getBoolean('ciam_break_glass_active', false);
 
@@ -74,6 +78,11 @@ export class CiamSsoService {
       code_challenge,
       code_challenge_method: 'S256',
     });
+
+    if (options?.prompt === 'login' || options?.reason === 'idle_timeout') {
+      params.set('prompt', 'login');
+      params.set('reason', options?.reason || 'idle_timeout');
+    }
 
     const authorize_url = `${baseUrl}/oauth/authorize?${params.toString()}`;
     return {
@@ -292,7 +301,7 @@ export class CiamSsoService {
             details: { username: cleanUsername, ip, browser_ip: ip, reason: `status is ${user.status}` },
             triggeredBy: `user:${cleanUsername}`,
           });
-          throw new UnauthorizedException(`บัญชีผู้ใช้ '${cleanUsername}' ถูกระงับสิทธิ์ในระบบ WorkSync`);
+          throw new ForbiddenException(`บัญชีผู้ใช้ '${cleanUsername}' ถูกระงับสิทธิ์ในระบบ WorkSync`);
         }
       } else {
         // Least Privilege Auto-provisioning (D.7.2)
@@ -378,7 +387,9 @@ export class CiamSsoService {
       return {
         access_token: tokenData.access_token,
         refresh_token: tokenData.refresh_token,
+        expires: tokenData.expires,
         token_type: 'bearer',
+        ciam_base_url: baseUrl,
         user: this.authService.formatUser(user),
       };
     } catch (err: any) {

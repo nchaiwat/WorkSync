@@ -355,3 +355,16 @@ WorkSync/
 
 * **ห้ามลบ ทำลาย หรือรีเซ็ตข้อมูลใดๆ ในระบบฐานข้อมูล (Database) ของทุกโครงการโดยเด็ดขาด** ไม่ว่าจะเป็นฐานข้อมูลระดับเครื่องจำลอง (Local) หรือระบบจริง (Production)
 * **ยกเว้นเพียงกรณีเดียว:** เมื่อผู้ใช้งานสั่งให้ช่วยลบอย่างเป็นลายลักษณ์อักษรในแชทอย่างชัดเจน หรือมีเหตุผลความจำเป็นที่ได้ตกลงและได้รับการยืนยันจากผู้ใช้งานแล้วเท่านั้น
+
+---
+
+## 📐 9. กฎบังคับ AI Docs-as-Code (Section 15.4 — "No Doc, No Done")
+
+### 1. Session Startup Protocol (บังคับทุกครั้ง)
+ก่อนตอบคำถามเกี่ยวกับโครงสร้างระบบหรือแก้ไขโค้ด AI Agent ต้องอ่านไฟล์ใน `docs/blueprint/*.md` (`01-architecture.md` ถึง `05-decisions-and-gotchas.md`) และ `HANDOFF.md` ก่อนเสมอ
+
+### 2. Post-Modification Rule (No Doc, No Done)
+ทุกครั้งที่มีการเพิ่ม/แก้ไข API Route, Database Model, Service, Function หรือ Business Flow:
+- ต้องอัปเดตไฟล์ที่เกี่ยวข้องใน `docs/blueprint/*.md` ให้ตรงกับโค้ดจริง 100% ก่อน `git commit`
+- **ISO 27001 Zero-Secrets Rule:** ห้ามใส่ Secret Key, Password, Connection String หรือ Token จริงลงใน `docs/blueprint/*.md` เด็ดขาด ให้ระบุเฉพาะชื่อตัวแปรหรือชื่อคีย์ใน `system_settings` เท่านั้น
+

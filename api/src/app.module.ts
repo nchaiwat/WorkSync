@@ -13,6 +13,7 @@ import { DirectoryModule } from './directory/directory.module';
 import { EmailModule } from './email/email.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AiModule } from './ai/ai.module';
+import { BlueprintModule } from './blueprint/blueprint.module';
 
 import { AppController } from './app.controller';
 
@@ -34,6 +35,7 @@ import { AppController } from './app.controller';
     EmailModule,
     NotificationsModule,
     AiModule,
+    BlueprintModule,
   ],
   controllers: [AppController],
 })

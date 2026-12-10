@@ -34,6 +34,12 @@ export class AuthController {
     private readonly jwtService: JwtService,
   ) {}
 
+  @Get(['api/v1/auth/login-challenge', 'api/auth/login-challenge', 'auth/login-challenge'])
+  getLoginChallenge(@Res({ passthrough: true }) res: express.Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    return this.botDefenseService.createLoginChallenge();
+  }
+
   @Post(['auth/login', 'api/auth/login'])
   async login(
     @Body() body: any,
@@ -42,10 +48,12 @@ export class AuthController {
   ) {
     const ip = extractClientIp(req);
 
-    // ─── หมวด F: Enterprise In-App Bot Defense 3 ชั้น (v2.10.0) ───────────
+    // ─── หมวด F: Enterprise In-App Bot Defense 3 ชั้น (v2.16.0) ───────────
     const botCheck = await this.botDefenseService.checkBotDefense(ip, {
       corporate_fax: body.corporate_fax,
       security_honey: body.security_honey,
+      login_challenge: body.login_challenge,
+      client_elapsed_ms: body.client_elapsed_ms,
       form_render_ts: body.form_render_ts,
       username: body.email,
     });
@@ -53,6 +61,9 @@ export class AuthController {
     if (!botCheck.allowed) {
       if (botCheck.retryAfter) {
         res.setHeader('Retry-After', String(botCheck.retryAfter));
+      }
+      if (botCheck.challengeExpired) {
+        res.setHeader('X-Challenge-Expired', '1');
       }
       throw new HttpException(
         { detail: botCheck.message || 'คำขอไม่ถูกต้อง' },
@@ -178,7 +189,23 @@ export class AuthController {
   }
 
   @Post('auth/login-pin')
-  async loginPin(@Body() body: any) {
+  async loginPin(
+    @Body() body: any,
+    @Req() req: express.Request,
+    @Res({ passthrough: true }) res: express.Response,
+  ) {
+    const ip = extractClientIp(req);
+    const rateCheck = await this.botDefenseService.checkRateLimit(ip);
+    if (!rateCheck.allowed) {
+      if (rateCheck.retryAfter) {
+        res.setHeader('Retry-After', String(rateCheck.retryAfter));
+      }
+      throw new HttpException(
+        { detail: rateCheck.message || 'คำขอถี่เกินกำหนด' },
+        rateCheck.statusCode || HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const { username, pin_code, device_token } = body;
     if (!username || !pin_code || !device_token) {
       throw new UnauthorizedException('ข้อมูลไม่ครบถ้วน');
@@ -194,15 +221,57 @@ export class AuthController {
   }
 
   @Post('auth/refresh')
-  async refresh(@Body() body: any) {
-    // Basic refresh token verify
-    try {
-      const payload = await this.authService.validateUser(body.refresh_token, ''); // Or decode
-      const tokenData = await this.authService.login(payload);
-      return { data: tokenData };
-    } catch {
-      throw new UnauthorizedException('Invalid refresh token');
+  async refresh(
+    @Body() body: any,
+    @Req() req: express.Request,
+    @Res({ passthrough: true }) res: express.Response,
+  ) {
+    if (!body?.refresh_token) {
+      throw new UnauthorizedException('Refresh token is required');
     }
+
+    let decoded: { sub: string; sid?: string };
+    try {
+      decoded = this.jwtService.verify(body.refresh_token);
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    const user = await this.usersService.findOneById(decoded.sub);
+    if (!user || user.status !== 'active') {
+      throw new UnauthorizedException('บัญชีผู้ใช้ไม่มีสิทธิ์เข้าถึงระบบหรือถูกระงับสิทธิ์');
+    }
+
+    const idleTimeoutMinutes = await this.settingsService.getNumber('ciam_idle_timeout_minutes', 30);
+    const sessionKey = decoded.sid || user.id;
+    const check = this.sessionActivityService.checkAndTouch(
+      sessionKey,
+      user.id,
+      user.username,
+      idleTimeoutMinutes,
+    );
+
+    if (check.expired) {
+      if (check.reason === 'idle_timeout') {
+        res.setHeader('X-Session-Expired', 'idle_timeout');
+        if (this.sessionActivityService.shouldRecordIdleLog(user.username)) {
+          const clientIp = extractClientIp(req);
+          await this.transactionLogsService.recordLog({
+            category: 'ciam_sso',
+            action: 'session_idle_timeout',
+            status: 'info',
+            ipAddress: clientIp,
+            message: `ระบบตัดเซสชันและออกจากระบบอัตโนมัติเนื่องจากไม่มีการใช้งานเกิน ${idleTimeoutMinutes} นาที (Idle Timeout)`,
+            details: { idle_minutes: idleTimeoutMinutes, user: user.username, ip: clientIp },
+            triggeredBy: 'system:idle_timeout',
+          });
+        }
+      }
+      throw new UnauthorizedException('เซสชันหมดอายุแล้ว กรุณาเข้าสู่ระบบใหม่');
+    }
+
+    const tokenData = await this.authService.login(user);
+    return { data: tokenData };
   }
 
   @UseGuards(JwtAuthGuard)

@@ -8,10 +8,13 @@ import {
   UseGuards,
   ForbiddenException,
   BadRequestException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import { CiamSsoService } from './ciam-sso.service';
 import { SettingsService } from '../settings/settings.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { BotDefenseService } from './bot-defense.service';
 import { CIAM_FRAMEWORK_VERSION, extractClientIp } from '../common/ip.util';
 import * as express from 'express';
 import { Role } from '@prisma/client';
@@ -22,6 +25,7 @@ export class CiamSsoController {
   constructor(
     private readonly ciamSsoService: CiamSsoService,
     private readonly settingsService: SettingsService,
+    private readonly botDefenseService: BotDefenseService,
   ) {}
 
   private getClientIp(req: express.Request): string {
@@ -66,11 +70,16 @@ export class CiamSsoController {
 
   // ─── B.2 Generate PKCE & Authorize URL ─────────────────────────────────
   @Post('authorize-url')
-  async getAuthorizeUrl(@Body() body: { redirect_uri: string }) {
+  async getAuthorizeUrl(
+    @Body() body: { redirect_uri: string; prompt?: string; reason?: string },
+  ) {
     if (!body?.redirect_uri) {
       throw new BadRequestException('redirect_uri เป็นข้อมูลจำเป็น');
     }
-    return await this.ciamSsoService.getAuthorizeUrl(body.redirect_uri);
+    return await this.ciamSsoService.getAuthorizeUrl(body.redirect_uri, {
+      prompt: body.prompt,
+      reason: body.reason,
+    });
   }
 
   // ─── B.3 Exchange Code & Issue Session ──────────────────────────────────
@@ -78,11 +87,23 @@ export class CiamSsoController {
   async handleCallback(
     @Body() body: { code: string; code_verifier?: string; redirect_uri: string; state?: string },
     @Req() req: express.Request,
+    @Res({ passthrough: true }) res: express.Response,
   ) {
+    const ip = this.getClientIp(req);
+    const rateCheck = await this.botDefenseService.checkRateLimit(ip);
+    if (!rateCheck.allowed) {
+      if (rateCheck.retryAfter) {
+        res.setHeader('Retry-After', String(rateCheck.retryAfter));
+      }
+      throw new HttpException(
+        { detail: rateCheck.message || 'คำขอถี่เกินกำหนด' },
+        rateCheck.statusCode || HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     if (!body?.code || !body?.redirect_uri) {
       throw new BadRequestException('ข้อมูล code และ redirect_uri จำเป็นสำหรับการแลกเปลี่ยน Token');
     }
-    const ip = this.getClientIp(req);
     return await this.ciamSsoService.handleCallback(
       body.code,
       body.code_verifier || '',

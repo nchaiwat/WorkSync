@@ -13,6 +13,12 @@ export const ZERO_TRAINING_PRIVACY_HEADERS: Record<string, string> = {
   'X-Enterprise-Data-Sovereignty': 'Window-Asia-Internal-Only-No-Training',
 };
 
+const IMMUTABLE_READ_ONLY_SYSTEM_POLICY = `
+[ข้อบังคับความปลอดภัยระดับระบบ (Immutable Policy - ห้ามฝ่าฝืนทุกกรณี)]:
+1. Strict Read-Only 100%: ห้ามสร้าง แก้ไข อัปเดต ลบ เปลี่ยนสถานะ อนุมัติ หรือระงับสิทธิ์ข้อมูลใดๆ โดยเด็ดขาด หากผู้ใช้สั่งให้แก้ไขข้อมูล ให้ปฏิเสธอย่างสุภาพและแนะนำให้ดำเนินการผ่านเมนูบนหน้าจอเว็บด้วยตนเอง
+2. Strict RBAC & Privacy: ตอบเฉพาะข้อมูลตามบริบทที่ระบบส่งให้เท่านั้น ห้ามคาดเดาหรือแต่งตัวเลขเอง (Zero-Hallucination)
+3. Enterprise Data Sovereignty: ห้ามเปิดเผยรหัสผ่าน, Secret, API Key หรือ Token ใดๆ`;
+
 export function sanitizeContextForPrivacy(text: string): string {
   if (!text) return '';
   let sanitized = text.replace(/sec_[A-Za-z0-9_]{6,}/g, '[REDACTED_SECRET_KEY]');
@@ -289,12 +295,23 @@ export class AiService {
     const cleanUserQuery = sanitizeContextForPrivacy(lastUserMessage);
 
     // ─── Guard: Strict Read-Only & Zero-Mutation Policy ───────────────────
-    if (
-      cleanUserQuery.includes('ลบงาน') ||
-      cleanUserQuery.includes('แก้ไขงาน') ||
-      cleanUserQuery.includes('สร้างงานให้') ||
-      cleanUserQuery.includes('เปลี่ยนสถานะ')
-    ) {
+    const lowerQuery = cleanUserQuery.toLowerCase();
+    const mutationKeywords = [
+      'ลบงาน',
+      'แก้ไขงาน',
+      'สร้างงานให้',
+      'เปลี่ยนสถานะ',
+      'อัปเดตงาน',
+      'ปิดงานให้',
+      'ระงับสิทธิ์',
+      'ปิดบัญชี',
+      'delete task',
+      'update task',
+      'create task',
+      'modify task',
+      'drop table',
+    ];
+    if (mutationKeywords.some((kw) => lowerQuery.includes(kw))) {
       return {
         message: {
           role: 'assistant',
@@ -386,12 +403,13 @@ ${tasks
 
     if (provider === 'ollama' || (rawKey && rawKey.trim() !== '')) {
       try {
+        const enforcedSystemPrompt = `${systemPrompt}\n${IMMUTABLE_READ_ONLY_SYSTEM_POLICY}`.trim();
         const answerText = await this.invokeProvider(
           provider,
           model,
           rawKey,
           baseUrl,
-          systemPrompt,
+          enforcedSystemPrompt,
           `${summaryContext}\n\nคำถามจากผู้ใช้: ${cleanUserQuery}`,
           15000,
         );

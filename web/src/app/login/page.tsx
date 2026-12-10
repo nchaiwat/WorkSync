@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   login as authLogin,
@@ -9,6 +9,7 @@ import {
   getOrCreateDeviceToken,
   getSsoConfig,
   getSsoAuthorizeUrl,
+  getLoginChallenge,
 } from '@/lib/auth';
 import UserDisplay from '@/components/UserDisplay';
 import ThemeToggle from '@/components/ThemeToggle';
@@ -29,10 +30,18 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  // ─── หมวด F: In-App Bot Defense State (v2.10.0) ─────────────────────────
+  // ─── หมวด F: In-App Bot Defense State (v2.16.0 HMAC Challenge) ──────────
   const [corporateFax, setCorporateFax] = useState('');
   const [securityHoney, setSecurityHoney] = useState('');
-  const [renderTs, setRenderTs] = useState(0);
+  const [loginChallenge, setLoginChallenge] = useState<string | null>(null);
+  const mountPerfRef = useRef<number>(0);
+
+  const loadLoginChallenge = useCallback(async () => {
+    const data = await getLoginChallenge();
+    if (data?.challenge_token) {
+      setLoginChallenge(data.challenge_token);
+    }
+  }, []);
 
   // ─── หมวด G: 90-Day Forced Password Rotation State (v2.12.0) ────────────
   const [showForcedChangeModal, setShowForcedChangeModal] = useState(false);
@@ -53,13 +62,20 @@ export default function LoginPage() {
   const [ssoLoading, setSsoLoading] = useState(false);
 
   useEffect(() => {
-    setRenderTs(Date.now());
+    mountPerfRef.current = typeof performance !== 'undefined' ? performance.now() : 0;
+    loadLoginChallenge();
 
+    let reasonParam: string | null = null;
     if (typeof window !== 'undefined') {
       const search = new URLSearchParams(window.location.search);
-      const reasonParam = search.get('reason');
+      reasonParam = search.get('reason');
       if (reasonParam) {
         setLogoutReason(reasonParam);
+        if (reasonParam === 'idle_timeout') {
+          try {
+            sessionStorage.setItem('sso_force_reauth', '1');
+          } catch {}
+        }
       }
       const rawRedirect = search.get('redirect_uri');
       if (
@@ -81,7 +97,9 @@ export default function LoginPage() {
       if (savedUser) {
         setLastUsername(savedUser);
         setUsername(savedUser);
-        setIsPinMode(true);
+        if (reasonParam !== 'idle_timeout') {
+          setIsPinMode(true);
+        }
       }
     }
 
@@ -92,6 +110,15 @@ export default function LoginPage() {
         if (cfg?.break_glass_active) {
           setLoginType('ad');
         }
+        try {
+          if (cfg?.ciam_base_url) {
+            localStorage.setItem('app_ciam_base_url', String(cfg.ciam_base_url).replace(/\/+$/, ''));
+          }
+          localStorage.setItem(
+            'app_ciam_sso_active',
+            String(Boolean(cfg?.sso_enabled) && !Boolean(cfg?.break_glass_active)),
+          );
+        } catch {}
       })
       .catch(() => {
         setSsoConfig({
@@ -101,14 +128,20 @@ export default function LoginPage() {
           login_button_label: 'เข้าสู่ระบบด้วย Central IAM (SSO)',
         });
       });
-  }, []);
+  }, [loadLoginChallenge]);
 
   const handleCiamSso = async () => {
     setSsoLoading(true);
     setError('');
     try {
-      const redirectUri = window.location.origin + '/auth/callback';
-      const data = await getSsoAuthorizeUrl(redirectUri);
+      const callbackUri = window.location.origin + '/auth/callback';
+      const forceReauth =
+        logoutReason === 'idle_timeout' ||
+        (typeof window !== 'undefined' && sessionStorage.getItem('sso_force_reauth') === '1');
+      const data = await getSsoAuthorizeUrl(
+        callbackUri,
+        forceReauth ? { prompt: 'login', reason: 'idle_timeout' } : undefined,
+      );
       sessionStorage.setItem('sso_code_verifier', data.code_verifier);
       sessionStorage.setItem('sso_state', data.state);
       window.location.href = data.authorize_url;
@@ -136,9 +169,13 @@ export default function LoginPage() {
     setError('');
     try {
       const result = await loginPin(lastUsername, completedPin, deviceToken);
-      document.cookie = `directus_token=${result.access_token}; path=/; max-age=900000; SameSite=Lax`;
+      const tokenMaxAge = Math.max(900, Math.round((result.expires || 28800000) / 1000));
+      document.cookie = `directus_token=${result.access_token}; path=/; max-age=${tokenMaxAge}; SameSite=Lax`;
       document.cookie = `directus_refresh=${result.refresh_token}; path=/; max-age=604800; SameSite=Lax`;
       document.cookie = `directus_username=${encodeURIComponent(lastUsername)}; path=/; max-age=604800; SameSite=Lax`;
+      try {
+        sessionStorage.removeItem('sso_force_reauth');
+      } catch {}
       try {
         const user = await getMe(result.access_token);
         document.cookie = `directus_first_name=${encodeURIComponent(user.first_name || '')}; path=/; max-age=604800; SameSite=Lax`;
@@ -159,19 +196,27 @@ export default function LoginPage() {
     setIsLoading(true);
     setError('');
     try {
+      const elapsedMs = mountPerfRef.current
+        ? Math.max(0, Math.round(performance.now() - mountPerfRef.current))
+        : undefined;
       const result = await authLogin(username, password, loginType, {
         corporate_fax: corporateFax || undefined,
         security_honey: securityHoney || undefined,
-        form_render_ts: renderTs,
+        login_challenge: loginChallenge || undefined,
+        client_elapsed_ms: loginChallenge ? undefined : elapsedMs,
       });
 
-      document.cookie = `directus_token=${result.access_token}; path=/; max-age=900000; SameSite=Lax`;
+      const tokenMaxAge = Math.max(900, Math.round((result.expires || 28800000) / 1000));
+      document.cookie = `directus_token=${result.access_token}; path=/; max-age=${tokenMaxAge}; SameSite=Lax`;
       document.cookie = `directus_refresh=${result.refresh_token}; path=/; max-age=604800; SameSite=Lax`;
       document.cookie = `directus_username=${encodeURIComponent(username)}; path=/; max-age=604800; SameSite=Lax`;
 
       if (typeof window !== 'undefined') {
         localStorage.setItem('worksync_login_type', loginType);
         localStorage.setItem('app_auth_provider', 'local');
+        try {
+          sessionStorage.removeItem('sso_force_reauth');
+        } catch {}
       }
 
       // Check Section 13 / 90-Day Forced Password Rotation
@@ -191,6 +236,9 @@ export default function LoginPage() {
       }
       router.push(redirectUri);
     } catch (err: any) {
+      if (err?.challengeExpired) {
+        await loadLoginChallenge();
+      }
       setError(err.message || 'เข้าสู่ระบบไม่สำเร็จ');
     } finally {
       setIsLoading(false);
@@ -431,11 +479,17 @@ export default function LoginPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                  <label
+                    htmlFor="username"
+                    className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5"
+                  >
                     {loginType === 'ad' ? 'ชื่อผู้ใช้ (AD Username)' : 'ชื่อผู้ใช้ หรือ อีเมล'}
                   </label>
                   <input
+                    id="username"
+                    name="username"
                     type="text"
+                    autoComplete="username"
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
@@ -445,12 +499,18 @@ export default function LoginPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                  <label
+                    htmlFor="password"
+                    className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5"
+                  >
                     รหัสผ่าน
                   </label>
                   <div className="relative">
                     <input
+                      id="password"
+                      name="password"
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}

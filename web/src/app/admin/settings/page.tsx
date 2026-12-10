@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getMe, getAuthToken, logout as authLogout, admin } from '@/lib/auth';
+import SystemBlueprintViewer from '@/components/SystemBlueprintViewer';
 
 interface CiamSettings {
   ciam_base_url: string;
@@ -118,8 +119,15 @@ export default function AdminSettingsPage() {
   const [aiSuccess, setAiSuccess] = useState('');
   const [aiError, setAiError] = useState('');
   const [aiTestResult, setAiTestResult] = useState<{ status: string; latency_ms?: number; message: string } | null>(null);
+  const [activeTab, setActiveTab] = useState<'settings' | 'blueprint'>('settings');
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam === 'blueprint') {
+        setActiveTab('blueprint');
+      }
+    }
     checkAdmin();
   }, []);
 
@@ -473,7 +481,7 @@ export default function AdminSettingsPage() {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-slate-900">
       {/* Header */}
-      <header className="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 sticky top-0 z-10 shadow-sm">
+      <header className="no-print bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 sticky top-0 z-10 shadow-sm">
         <div className="max-w-6xl mx-auto px-4 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
@@ -498,34 +506,54 @@ export default function AdminSettingsPage() {
           <div className="flex gap-6 mt-4 border-t border-gray-100 dark:border-slate-700 pt-3 overflow-x-auto scrollbar-none">
             <Link
               href="/admin/users"
-              className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent"
+              className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent whitespace-nowrap"
             >
               👥 ผู้ใช้งานในระบบ
             </Link>
             <Link
               href="/admin/login-logs"
-              className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent"
+              className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent whitespace-nowrap"
             >
               📋 ประวัติการเข้าใช้งาน
             </Link>
             <Link
               href="/admin/announce"
-              className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent"
+              className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent whitespace-nowrap"
             >
               📢 ประกาศระบบ
             </Link>
-            <Link
-              href="/admin/settings"
-              className="text-sm font-semibold text-blue-600 dark:text-blue-400 border-b-2 border-blue-500 pb-2"
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className={`text-sm pb-2 border-b-2 whitespace-nowrap cursor-pointer transition ${
+                activeTab === 'settings'
+                  ? 'font-semibold text-blue-600 dark:text-blue-400 border-blue-500'
+                  : 'font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 border-transparent'
+              }`}
             >
               ⚙️ ตั้งค่าระบบ (Central IAM SSO)
-            </Link>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('blueprint')}
+              className={`text-sm pb-2 border-b-2 whitespace-nowrap cursor-pointer transition ${
+                activeTab === 'blueprint'
+                  ? 'font-semibold text-blue-600 dark:text-blue-400 border-blue-500'
+                  : 'font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 border-transparent'
+              }`}
+            >
+              📐 System Blueprint (Admin)
+            </button>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 py-8 space-y-8">
+        {activeTab === 'blueprint' ? (
+          <SystemBlueprintViewer />
+        ) : (
+          <>
         {/* Messages */}
         {error && (
           <div className="bg-red-50 dark:bg-red-900/30 border-l-4 border-red-500 rounded-r-lg p-4 shadow-sm">
@@ -1236,6 +1264,7 @@ export default function AdminSettingsPage() {
                 <option value="security_bot">security_bot (Bot Defense)</option>
                 <option value="security_password">security_password (Password Policy)</option>
                 <option value="system_setting">system_setting (Config Changes)</option>
+                <option value="system_blueprint">system_blueprint (Blueprint Audit)</option>
               </select>
             </div>
           </div>
@@ -1308,6 +1337,8 @@ export default function AdminSettingsPage() {
             </table>
           </div>
         </section>
+          </>
+        )}
       </main>
 
       {/* Break-Glass Confirmation Modal */}
