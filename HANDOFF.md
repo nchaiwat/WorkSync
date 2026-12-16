@@ -1,7 +1,7 @@
 # WorkSync — Handover & Continuation Guide (HANDOFF.md)
 **อัปเดตล่าสุด:** 16 ธันวาคม 2026  
 **สถานะโปรเจกต์:** Production Ready / Central IAM Enterprise Integration Specification v2.19.0 Full Compliance  
-**Git Branch:** `main`
+**Git Branch:** `main` (Synced with `origin/main` — Base Commit `fc8467b`)
 
 ---
 
@@ -19,14 +19,14 @@
 - **Email Engine:** Nodemailer + SMTP Config (Zero `.env` Dynamic Settings ผ่านฐานข้อมูล)
 - **Audio & Visual FX:** Web Audio API Sound Synthesizer + HTML5 Canvas Confetti (Zero External Audio Assets)
 - **Authentication & Security:**
-  - Window Asia Central IAM (OIDC / OAuth 2.0 PKCE + RS256 JWKS, Framework Handshake `2.17.0`)
+  - Window Asia Central IAM (OIDC / OAuth 2.0 PKCE + RS256 JWKS, Framework Handshake `2.19.0`)
   - รองรับทั้ง **SP-Initiated SSO** และ **IdP-Initiated Portal Launch** (RFC 9700 Compliant Bounce via `/auth/start`) พร้อมบังคับ `prompt=login&reason=idle_timeout` หลังเซสชันหมดอายุ
   - Dual-Timer Session Security + Coordinated SSO Logout (Hard Limit `ciam_session_ttl_minutes` + Sliding Idle Timeout `ciam_idle_timeout_minutes` + Warning Countdown `ciam_idle_warning_seconds` + เคลียร์ Session กลางที่ `${ciam_base_url}/api/v1/oauth/logout`)
   - Local Database Credentials (JWT) พร้อม 90-Day Forced Password Rotation & Global Guard
   - 3-Layer In-App Bot Defense (Rate Limiter 10 req/min + Honeypot Decoy + Clock-Skew-Proof Server-Signed HMAC Timing Challenge & Password Manager `autoComplete`)
   - System Blueprint Docs-as-Code (`docs/blueprint/*.md` + Admin API `GET /api/v1/system/blueprint` & `/export` + Mermaid Viewer)
   - Active Directory Gateway (Fallback สำหรับ Break-Glass Mode)
-  - 6-Digit PIN Code สำหรับ Quick Authentication บน Mobile
+  - 6-Digit PIN Code สำหรับ Quick Authentication บน Mobile (เฉพาะ Non-Admin + Account Lockout 5 ครั้ง / 15 นาที + Audit IP)
   - Mandatory Audit Trail Client IP Logging (`transaction_logs.ip_address`)
 - **AI Engine:** WorkSync Copilot Module (Strict Read-Only 100%, Zero-Training Headers + `store: false`, Multi-Provider: `google`, `openai`, `anthropic`, `ollama`, `custom` + Local Rule-based Intelligence Fallback)
 - **Notifications:** In-App Notification Center, `@Mention` System, Telegram Bot API
@@ -176,50 +176,60 @@ WorkSync/
 │   │   ├── schema.prisma                  # Database Schema (รวม ip_address บน transaction_logs)
 │   │   └── seed.js                        # ค่าตั้งต้นระบบ (CIAM + Idle Timeout, AI Copilot, SMTP)
 │   └── src/
+│       ├── main.ts                        # Bootstrap, 2MB Body Cap, Strict CORS, Security Headers, No Body Log, AllExceptionsFilter
 │       ├── common/
-│       │   └── ip.util.ts                 # CIAM_FRAMEWORK_VERSION ('2.17.0') & IP Extraction Utilities (CF-Connecting-IP -> XFF)
+│       │   ├── ip.util.ts                 # CIAM_FRAMEWORK_VERSION ('2.19.0') & IP Extraction Utilities (CF-Connecting-IP -> XFF)
+│       │   ├── safe-fetch.util.ts         # SSRF Guard (validateOutboundUrl, safeFetch redirect:manual), escapeHtml, constantTimeEqual
+│       │   ├── rate-limit.guard.ts        # Sliding-Window Rate Limiter กลาง (@RateLimit scope ip/user)
+│       │   ├── rate-limit.module.ts       # Global RateLimitModule
+│       │   └── all-exceptions.filter.ts   # Global Exception Filter (Safe 500 Response)
 │       ├── ai/                            # WorkSync Copilot Module (In-App AI)
-│       │   ├── ai.controller.ts           # /api/settings/ai, /api/settings/ai/test, /api/ai/status, /api/ai/chat
+│       │   ├── ai.controller.ts           # /api/settings/ai, /api/settings/ai/test, /api/ai/status, /api/ai/chat (+RateLimit)
 │       │   ├── ai.module.ts
-│       │   └── ai.service.ts              # Multi-provider + Local Fallback + Immutable Read-Only Policy Guard
+│       │   └── ai.service.ts              # Multi-provider (safeFetch/SSRF Guard) + Local Fallback + Read-Only Policy
 │       ├── auth/                          # ระบบ Authentication & Security
-│       │   ├── auth.controller.ts         # login-challenge, login, login-pin, refresh, change-password, session/ping, logout
-│       │   ├── auth.service.ts            # formatUser, dynamic TTL login, AD/Local auth, password rotation
+│       │   ├── auth.controller.ts         # login-challenge, login, login-pin (Lockout/No-Admin), refresh, change-password, ping, logout (verify JWT)
+│       │   ├── auth.service.ts            # formatUser (ADMIN/AUDITOR/USER), auth_provider JWT, AD/Local/PIN auth, password rotation
 │       │   ├── bot-defense.service.ts     # 3-Layer Bot Defense + Server-Signed HMAC Timing Challenge
-│       │   ├── ciam-sso.controller.ts     # SSO endpoints: config (+2.17.0), authorize-url, callback (+Rate Limit), break-glass
-│       │   ├── ciam-sso.service.ts        # PKCE, prompt=login, JWKS RS256, 403 Inactive Guard, Dynamic ciam_base_url
+│       │   ├── ciam-sso.controller.ts     # SSO endpoints: config (+2.19.0), authorize-url (+RateLimit), callback, break-glass
+│       │   ├── ciam-sso.service.ts        # PKCE, prompt=login, safeFetch JWKS/Token, 403 Inactive Guard, Dynamic ciam_base_url
+│       │   ├── jwt-auth.guard.ts          # JWT Guard + Global AUDITOR Read-Only Enforcement
 │       │   ├── jwt.strategy.ts            # JWT validation + Server-side Idle Timeout enforcement (TO-01)
 │       │   ├── password-policy.ts         # 6-rule complexity & 90-day expiry calculator
+│       │   ├── roles.decorator.ts         # @Roles(...) metadata decorator
+│       │   ├── roles.guard.ts             # Role guard & assertNotAuditorWrite
 │       │   └── session-activity.service.ts# In-memory Dual-Timer session tracking & instant revocation
 │       ├── blueprint/                     # System Blueprint Docs-as-Code Module (หมวด I)
-│       │   ├── blueprint.controller.ts    # GET /api/v1/system/blueprint & /export (Admin/Auditor-Only + Audit Log)
+│       │   ├── blueprint.controller.ts    # GET /api/v1/system/blueprint & /export (Admin/Auditor-Only + RateLimit + Audit Log)
 │       │   ├── blueprint.module.ts
 │       │   └── blueprint.service.ts       # อ่านไฟล์ docs/blueprint/*.md และรวมไฟล์ส่งออก .md
 │       ├── directory/                     # Mode A Inbound Directory Governance (Group C)
-│       │   ├── ciam-m2m.guard.ts          # M2M Key + Origin IP Whitelist + X-Request-Timestamp Replay Guard
+│       │   ├── ciam-m2m.guard.ts          # constantTimeEqual M2M Key + Origin IP Whitelist + X-Request-Timestamp Replay Guard
 │       │   ├── directory.controller.ts    # /api/v1/directory & /api/directory fallback
 │       │   ├── directory.module.ts
-│       │   └── directory.service.ts       # Inventory (+framework_version), Local password provisioning, Offboarding
-│       ├── email/                         # ระบบส่งอีเมล SMTP และ Daily Email Digest
+│       │   └── directory.service.ts       # Inventory (+2.19.0), Local password provisioning, Offboarding
+│       ├── email/                         # ระบบส่งอีเมล SMTP และ Daily Email Digest (escapeHtml)
 │       ├── notifications/                 # In-App Notification Center & Mention Engine
-│       ├── settings/                      # Dynamic System Settings (CIAM + Idle Timeout + SMTP)
-│       ├── tasks/                         # Task CRUD, Real-Time SSE Stream, Activity
+│       ├── settings/                      # Dynamic System Settings (SSRF Guard + RateLimit SMTP Test + AUDITOR logs)
+│       ├── tasks/                         # Task CRUD, Upload Filter + Ownership, Protected SSE Stream, Pagination <= 100
 │       ├── transaction-logs/
-│       │   └── transaction-logs.service.ts# Audit Trail Service พร้อมบังคับบันทึก ip_address เสมอ
-│       └── users/                         # User Profile, Preferences & Management
+│       │   ├── transaction-logs.module.ts # @Global() Module (จำเป็นสำหรับ RateLimitGuard ทั่วแอป)
+│       │   └── transaction-logs.service.ts# Audit Trail Service พร้อมบังคับบันทึก ip_address เสมอ & Limit <= 100
+│       └── users/                         # User Profile (Allowlist + ห้าม Admin ตั้ง PIN), Pagination <= 100, RateLimit Announce
 ├── web/
-│   ├── next.config.js                     # Rewrites (worksync-api:4000, /api/ai/*, /api/directory/*, /api/system/*)
+│   ├── next.config.js                     # Rewrites (worksync-api:4000, /api/items/*, /api/notifications/*, /api/ai/*, /api/system/*) + Security Headers
 │   ├── public/
 │   │   ├── manifest.json                  # PWA Manifest
 │   │   └── sw.js                          # Service Worker
 │   └── src/
 │       ├── app/
 │       │   ├── admin/settings/page.tsx    # Admin Settings (CIAM + Idle, AI, SMTP, Audit Logs + แท็บ System Blueprint)
-│       │   ├── auth/callback/page.tsx     # SSO Callback Page (useRef StrictMode Guard + Dynamic ciam_base_url)
-│       │   ├── auth/start/page.tsx        # RFC 9700 Seamless SSO Bounce Endpoint (รองรับ prompt=login)
-│       │   ├── login/page.tsx             # Responsive Login UI + HMAC Challenge + Password Manager autoComplete
+│       │   ├── admin/users/page.tsx       # Admin User Management (รองรับกำหนด Role USER / AUDITOR / ADMIN)
+│       │   ├── auth/callback/page.tsx     # SSO Callback Page (บันทึก app_auth_provider='sso' & app_launch_origin)
+│       │   ├── auth/start/page.tsx        # RFC 9700 Seamless SSO Bounce Endpoint (อ่าน ?launch=portal & prompt=login)
+│       │   ├── login/page.tsx             # Responsive Login UI + HMAC Challenge + Local/PIN origin tracking
 │       │   ├── layout.tsx                 # Root Layout + SessionSecurityGuard + WorkSyncCopilotWidget
-│       │   └── page.tsx                   # หน้าหลัก Dashboard, Command Palette, Live Sync, Profile (6-rule password)
+│       │   └── page.tsx                   # หน้าหลัก Dashboard, Live Sync SSE, Profile (ซ่อน PIN Setup จาก Admin)
 │       ├── components/
 │       │   ├── ForcedPasswordChangeModal.tsx  # Modal บังคับเปลี่ยนรหัสผ่านเมื่อครบ 90 วัน
 │       │   ├── SessionSecurityGuard.tsx       # Idle Timeout Hook + Warning Modal + Coordinated SSO Logout
@@ -231,8 +241,8 @@ WorkSync/
 │       │   ├── NotificationCenter.tsx     # กระดิ่งแจ้งเตือน & Unread Badge
 │       │   └── TaskDetail.tsx             # รายละเอียดงาน & Checklist & Mention
 │       └── lib/
-│           ├── api.ts                     # API Client + Global 401 Interceptor + Canvas Image Compression
-│           ├── auth.ts                    # Auth Helpers, getLoginChallenge, logoutIdleTimeout (CIAM), System Blueprint API
+│           ├── api.ts                     # API Client + Global 401 Interceptor + Auto-Paging (100/page) + Canvas Image Compression
+│           ├── auth.ts                    # Entry-Origin-Aware Positive-Check Logout, getLoginChallenge, Auto-Paging Admin APIs
 │           └── effects.ts                 # Confetti, Web Audio Chime, Haptic Vibration
 ├── docker-compose.yml                     # Production Docker config (ปลอดพอร์ต 80/443, mount docs/blueprint:ro)
 ├── docker-compose.override.yml            # Local Docker config (map 80:3000 สำหรับ localhost)
@@ -244,9 +254,10 @@ WorkSync/
 
 ## 🔍 6. ประวัติการแก้ปัญหาและการอัปเกรดล่าสุด (Incident & Upgrade Log)
 
-### 1. Upgrade v2.17.0 → v2.19.0 (16 ธันวาคม 2026)
+### 1. Upgrade v2.17.0 → v2.19.0 (16 ธันวาคม 2026 — Commits `fcd2da1`, `fc8467b`)
 - **Entry-Origin-Aware Logout & Strict Local Logout Isolation (`v2.19.0`):** ปรับ `auth/start`, `login`, `auth/callback` และ `lib/auth.ts` ให้บันทึก `app_auth_provider` (`sso` | `local`) + `app_launch_origin` (`portal` | `direct`) พร้อมแนบใน JWT, ลบ `else -> ciamPortalUrl` และใช้ Positive-Check Routing ครบ 3 กรณีตามหมวด 5.3/10.6 และอัปเดต Handshake เป็น `"framework_version": "2.19.0"`
-- **OWASP API Security Top 10 (2023) Hardening (`v2.18.0` / หมวด J):** เพิ่ม `safe-fetch.util.ts` (SSRF + `redirect: 'manual'` + `escapeHtml` + `constantTimeEqual`), `rate-limit.guard.ts`, `all-exceptions.filter.ts`, `roles.guard.ts` (`AUDITOR` Read-Only); ปิดช่องโหว่ BOLA/BOPLA/JWT ใน `UsersController`, `CommentsController`, `TasksController` (`@Sse` + Upload Filter), `CiamM2mGuard` และ `POST /auth/logout`; เพิ่ม PIN Lockout + ห้าม `ADMIN` ใช้ PIN; ตั้ง CORS Allowlist, Body Limit `2MB`, Pagination Cap `<= 100` (พร้อม Frontend Auto-Paging), Security Headers (NestJS + Next.js + Traefik) และถอด Dead Route `/api/auth/lookup-email` + Secret Env ใน `next.config.js`
+- **OWASP API Security Top 10 (2023) Hardening (`v2.18.0` / หมวด J):** เพิ่ม `safe-fetch.util.ts` (SSRF + `redirect: 'manual'` + `escapeHtml` + `constantTimeEqual`), `rate-limit.guard.ts`, `all-exceptions.filter.ts`, `roles.guard.ts` (`AUDITOR` Read-Only); ปิดช่องโหว่ BOLA/BOPLA/JWT ใน `UsersController`, `CommentsController`, `TasksController` (`@Sse` + Upload Filter), `CiamM2mGuard` และ `POST /auth/logout`; เพิ่ม PIN Lockout + ห้าม `ADMIN` ใช้ PIN; ตั้ง CORS Allowlist, Body Limit `2MB`, Pagination Cap `<= 100` (พร้อม Frontend Auto-Paging), Security Headers (NestJS + Next.js + Traefik), ถอด Dead Route `/api/auth/lookup-email` + Secret Env ใน `next.config.js` และถอด Hardcoded `AD_SECRET_KEY` Fallback (ต้องระบุใน `.env` หากใช้ Break-Glass AD)
+- **Hotfix (`fc8467b`):** แก้ปัญหา NestJS `UnknownDependenciesException` ที่ทำให้ `worksync-api` คืน HTTP 500 ตอน Ping/Sync โดยเพิ่ม `@Global()` ให้ `TransactionLogsModule` เพื่อให้ `RateLimitGuard` Resolve `TransactionLogsService` ได้ทุกโมดูล และแยก `app.use('/uploads', ...)` ใน `main.ts` ออกเป็น 2 ชั้น
 
 ### 2. Upgrade v2.15.0 → v2.17.0 (10 ธันวาคม 2026 — Commit `b6f1fce`)
 - **Zero-Trust Cross-App Idle Timeout & Coordinated SSO Logout (`v2.17.0`):** ปรับ `logoutIdleTimeout()` ให้ล้าง Session ของ WorkSync แล้วนำทางผ่าน `${ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=...` และให้ `/login` / `/auth/start` ส่ง `&prompt=login&reason=idle_timeout` เมื่อผู้ใช้กด SSO หลัง Idle Timeout พร้อมอัปเดต Handshake เป็น `"framework_version": "2.17.0"`
@@ -254,12 +265,12 @@ WorkSync/
 - **In-App System Blueprint & Docs-as-Code (`v2.16.0`):** เพิ่ม `docs/blueprint/01..05.md` (Zero-Secrets), `BlueprintModule` (`/api/v1/system/blueprint`, `/export`), mount `./docs/blueprint:/app/docs/blueprint:ro` ใน `docker-compose.yml`, หน้าแท็บ **System Blueprint (Admin)** พร้อม Mermaid/Search/Export/PDF และกฎ **No Doc, No Done** ใน `AGENTS.md` / `.agents/AGENTS.md`
 - **Security Hardening:** ลำดับ `CF-Connecting-IP` ใน `extractClientIp()`, คืน `403 Forbidden` เมื่อบัญชีถูกระงับใน SSO Callback, เก็บ `app_ciam_base_url` แบบไดนามิก และต่อท้าย `IMMUTABLE_READ_ONLY_SYSTEM_POLICY` ใน `AiService` เสมอ
 
-### 2. Upgrade v2.12.0 → v2.15.0 (27 พฤศจิกายน 2026)
+### 3. Upgrade v2.12.0 → v2.15.0 (27 พฤศจิกายน 2026)
 - **AI Copilot Widget & Rewrite Bugs Fixed:** เพิ่ม Next.js rewrite `/api/ai/:path*` และ Endpoint `GET /api/ai/status` พร้อมแก้บั๊กใน `WorkSyncCopilotWidget.tsx` ที่เคย fallback ให้ `enabled = true` แม้ปิดใช้งานใน Settings; แยกหมวดบันทึกตั้งค่าเป็น `ai_copilot` และเพิ่มการเชื่อมต่อจริงสำหรับ `openai`, `anthropic`, `ollama`, `custom`
 - **Audit Logs UI & Client IP Compliance:** เพิ่ม `transaction_logs.ip_address` + Index `idx_trans_logs_ip`, แก้ตาราง Audit Logs ใน `/admin/settings` ให้รองรับ camelCase (`createdAt`, `triggeredBy`, `ipAddress`) และเพิ่มคอลัมน์ Client IP
 - **API Fallback Hostname Fix:** แก้ fallback URL ใน `web/src/lib/auth.ts` และ `web/src/lib/api.ts` จาก `http://api:4000` เป็น `http://worksync-api:4000` ตามกฎของ `AGENTS.md`
 
-### 3. Incident: กดเข้าจาก Central IAM SSO / Portal แล้วขึ้น "ยืนยันตัวตนไม่สำเร็จ — Internal server error"
+### 4. Incident: กดเข้าจาก Central IAM SSO / Portal แล้วขึ้น "ยืนยันตัวตนไม่สำเร็จ — Internal server error"
 - **การวินิจฉัย:**
   1. โครงสร้าง Database บน VPS ขาดคอลัมน์ `password_changed_at` และ `must_change_password`
   2. Next.js connection pool แคช IP เก่าของ `worksync-api` หลัง rebuild ทำให้เกิด `ECONNREFUSED`
