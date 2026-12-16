@@ -614,15 +614,18 @@ export default function Home() {
                           >
                             👤 แก้ไขโปรไฟล์
                           </button>
-                          <button
-                            onClick={() => {
-                              setShowUserDropdown(false);
-                              setIsPinModalOpen(true);
-                            }}
-                            className="w-full text-left py-2 px-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors flex items-center gap-2"
-                          >
-                            🔑 ตั้งค่า PIN Code
-                          </button>
+                          {currentUser?.role?.name !== 'Administrator' &&
+                            currentUser?.role?.id !== 'f9826f7f-a8b9-4fe0-9d61-3047fbc101f0' && (
+                              <button
+                                onClick={() => {
+                                  setShowUserDropdown(false);
+                                  setIsPinModalOpen(true);
+                                }}
+                                className="w-full text-left py-2 px-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors flex items-center gap-2"
+                              >
+                                🔑 ตั้งค่า PIN Code
+                              </button>
+                            )}
                           <Link
                             href="/tasks/archive"
                             onClick={() => setShowUserDropdown(false)}
@@ -788,15 +791,18 @@ export default function Home() {
                           >
                             👤 แก้ไขโปรไฟล์
                           </button>
-                          <button
-                            onClick={() => {
-                              setShowUserDropdown(false);
-                              setIsPinModalOpen(true);
-                            }}
-                            className="w-full text-left py-2 px-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors flex items-center gap-2"
-                          >
-                            🔑 ตั้งค่า PIN Code
-                          </button>
+                          {currentUser?.role?.name !== 'Administrator' &&
+                            currentUser?.role?.id !== 'f9826f7f-a8b9-4fe0-9d61-3047fbc101f0' && (
+                              <button
+                                onClick={() => {
+                                  setShowUserDropdown(false);
+                                  setIsPinModalOpen(true);
+                                }}
+                                className="w-full text-left py-2 px-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors flex items-center gap-2"
+                              >
+                                🔑 ตั้งค่า PIN Code
+                              </button>
+                            )}
                           <Link
                             href="/tasks/archive"
                             onClick={() => setShowUserDropdown(false)}

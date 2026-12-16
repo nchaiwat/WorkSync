@@ -16,6 +16,7 @@ import { SettingsService } from '../settings/settings.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { BotDefenseService } from './bot-defense.service';
 import { CIAM_FRAMEWORK_VERSION, extractClientIp } from '../common/ip.util';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import * as express from 'express';
 import { Role } from '@prisma/client';
 
@@ -69,6 +70,8 @@ export class CiamSsoController {
   }
 
   // ─── B.2 Generate PKCE & Authorize URL ─────────────────────────────────
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 20, windowSec: 60, scope: 'ip', actionName: 'SSO_AUTHORIZE_RATE_LIMITED' })
   @Post('authorize-url')
   async getAuthorizeUrl(
     @Body() body: { redirect_uri: string; prompt?: string; reason?: string },

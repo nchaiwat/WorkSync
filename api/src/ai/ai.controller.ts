@@ -12,6 +12,7 @@ import {
 import { AiService } from './ai.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { extractClientIp } from '../common/ip.util';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import * as express from 'express';
 import { Role } from '@prisma/client';
 
@@ -74,7 +75,8 @@ export class AiController {
 
   // ─── Public/User Chat Endpoint ──────────────────────────────────────────
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ limit: 15, windowSec: 60, scope: 'user', actionName: 'AI_CHAT_RATE_LIMITED' })
   @Post(['ai/chat', 'api/ai/chat'])
   async chatWithCopilot(@Body() body: { messages: { role: string; content: string }[] }, @Req() req: express.Request) {
     const user = req.user as any;

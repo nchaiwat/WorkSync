@@ -135,6 +135,7 @@ export default function AdminUsersPage() {
         username: editingUser.username,
         nickname: editingUser.nickname,
         password: (editingUser as any).password || undefined,
+        role: typeof editingUser.role === 'object' ? editingUser.role?.id : (editingUser.role as any),
         status: editingUser.status,
         department: editingUser.department || undefined,
         position: editingUser.position || undefined,
@@ -461,6 +462,18 @@ export default function AdminUsersPage() {
                     </p>
                   </div>
                 </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">สิทธิ์การใช้งาน (Role)</label>
+                  <select
+                    value={createData.role || 'user'}
+                    onChange={(e) => setCreateData({ ...createData, role: e.target.value })}
+                    className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
+                  >
+                    <option value="user">User (ผู้ใช้งานทั่วไป)</option>
+                    <option value="auditor">Auditor (ผู้ตรวจสอบ - Read-Only)</option>
+                    <option value="admin">Administrator (ผู้ดูแลระบบ)</option>
+                  </select>
+                </div>
               </form>
             </div>
             <div className="px-6 py-4 border-t border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 flex justify-end gap-3">
@@ -550,13 +563,42 @@ export default function AdminUsersPage() {
                     </p>
                   </div>
                 </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">สถานะ</label>
-                  <select value={editingUser.status} onChange={(e) => setEditingUser({ ...editingUser, status: e.target.value as User['status'] })} className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all">
-                    <option value="active">Active (ใช้งาน)</option>
-                    <option value="inactive">Inactive (ปิดใช้งาน)</option>
-                    <option value="suspended">Suspended (ระงับ)</option>
-                  </select>
+                <div className="grid grid-cols-2 gap-5">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">สถานะ</label>
+                    <select value={editingUser.status} onChange={(e) => setEditingUser({ ...editingUser, status: e.target.value as User['status'] })} className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all">
+                      <option value="active">Active (ใช้งาน)</option>
+                      <option value="inactive">Inactive (ปิดใช้งาน)</option>
+                      <option value="suspended">Suspended (ระงับ)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">สิทธิ์การใช้งาน (Role)</label>
+                    <select
+                      value={
+                        editingUser.role?.id === 'f9826f7f-a8b9-4fe0-9d61-3047fbc101f0'
+                          ? 'admin'
+                          : editingUser.role?.id === 'auditor'
+                          ? 'auditor'
+                          : 'user'
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const roleObj =
+                          val === 'admin'
+                            ? { id: 'f9826f7f-a8b9-4fe0-9d61-3047fbc101f0', name: 'Administrator' }
+                            : val === 'auditor'
+                            ? { id: 'auditor', name: 'Auditor' }
+                            : { id: 'user', name: 'User' };
+                        setEditingUser({ ...editingUser, role: roleObj });
+                      }}
+                      className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
+                    >
+                      <option value="user">User (ผู้ใช้งานทั่วไป)</option>
+                      <option value="auditor">Auditor (ผู้ตรวจสอบ - Read-Only)</option>
+                      <option value="admin">Administrator (ผู้ดูแลระบบ)</option>
+                    </select>
+                  </div>
                 </div>
               </form>
             </div>

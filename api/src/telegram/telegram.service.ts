@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { safeFetch } from '../common/safe-fetch.util';
 
 @Injectable()
 export class TelegramService {
@@ -28,16 +29,19 @@ export class TelegramService {
 
     try {
       const url = `${this.apiBaseUrl}/bot${this.botToken}/sendMessage`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: telegramId.trim(),
-          text: message,
-          parse_mode: 'HTML',
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
+      const response = await safeFetch(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: telegramId.trim(),
+            text: message,
+            parse_mode: 'HTML',
+          }),
+        },
+        { timeoutMs: 8000 },
+      );
 
       if (!response.ok) {
         const errorBody = await response.json().catch(() => ({}));

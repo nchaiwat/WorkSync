@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { TransactionLogsService } from '../transaction-logs/transaction-logs.service';
+import { safeFetch, validateOutboundUrl } from '../common/safe-fetch.util';
 
 export interface CiamConfigResponse {
   ciam_base_url: string;
@@ -261,6 +262,13 @@ export class SettingsService implements OnModuleInit {
   }
 
   async updateCiamConfig(dto: UpdateCiamDto, adminUsername: string, ip: string) {
+    if (dto.ciam_base_url !== undefined && String(dto.ciam_base_url).trim() !== '') {
+      validateOutboundUrl(String(dto.ciam_base_url).trim());
+    }
+    if (dto.ciam_ad_gateway_url !== undefined && String(dto.ciam_ad_gateway_url).trim() !== '') {
+      validateOutboundUrl(String(dto.ciam_ad_gateway_url).trim(), { allowHttpPrivate: true });
+    }
+
     const changedFields: string[] = [];
 
     const fieldMap: Record<string, { val: any; dataType: string; desc: string }> = {
@@ -372,11 +380,14 @@ export class SettingsService implements OnModuleInit {
 
     try {
       const wellKnownUrl = `${baseUrl}/.well-known/openid-configuration`;
-      const res = await fetch(wellKnownUrl, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(3000), // 3s timeout
-      });
+      const res = await safeFetch(
+        wellKnownUrl,
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        },
+        { timeoutMs: 3000 },
+      );
 
       const latencyMs = Date.now() - startTime;
 
@@ -396,10 +407,14 @@ export class SettingsService implements OnModuleInit {
       let keyId = 'unknown';
 
       try {
-        const jwksRes = await fetch(jwksUri, {
-          headers: { Accept: 'application/json' },
-          signal: AbortSignal.timeout(3000),
-        });
+        validateOutboundUrl(jwksUri);
+        const jwksRes = await safeFetch(
+          jwksUri,
+          {
+            headers: { Accept: 'application/json' },
+          },
+          { timeoutMs: 3000 },
+        );
         if (jwksRes.ok) {
           const jwks = await jwksRes.json();
           if (Array.isArray(jwks.keys)) {

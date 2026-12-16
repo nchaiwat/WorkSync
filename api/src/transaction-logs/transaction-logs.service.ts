@@ -59,7 +59,7 @@ export class TransactionLogsService {
       return await this.prisma.transactionLog.findMany({
         where,
         orderBy: { createdAt: 'desc' },
-        take: Math.min(limit, 200),
+        take: Math.min(Math.max(1, limit || 50), 100),
       });
     } catch (err: any) {
       this.logger.warn(`Could not query transaction logs: ${err.message}`);

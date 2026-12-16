@@ -1,6 +1,8 @@
 import { Controller, Post, Body, UseGuards, Req, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { TelegramService } from './telegram.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
+import { escapeHtml } from '../common/safe-fetch.util';
 import { Role } from '@prisma/client';
 import * as express from 'express';
 
@@ -8,7 +10,8 @@ import * as express from 'express';
 export class TelegramController {
   constructor(private readonly telegramService: TelegramService) {}
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ limit: 5, windowSec: 60, scope: 'user', actionName: 'TELEGRAM_TEST_RATE_LIMITED' })
   @Post('test')
   async testTelegram(@Body() body: any, @Req() req: express.Request) {
     const user = req.user as any;
@@ -37,7 +40,7 @@ export class TelegramController {
       timeZone: 'Asia/Bangkok',
     });
     const header = `🔄 <b>WorkSync</b>  ·  ${dateStr} ${timeStr} น.\n${'─'.repeat(28)}\n`;
-    const testMessage = `${header}📝 ${message.trim()}`;
+    const testMessage = `${header}📝 ${escapeHtml(message.trim())}`;
     await this.telegramService.sendDirectMessage(telegramId.trim(), testMessage);
 
     return { data: { success: true } };

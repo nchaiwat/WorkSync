@@ -65,51 +65,78 @@ export async function getTasks(filters?: {
   offset?: number;
   filter?: Record<string, any>;
 }): Promise<{ data: Task[]; total: number }> {
-  const params = new URLSearchParams();
-
-  if (filters?.status) {
-    params.append('filter[status][_eq]', filters.status);
-  }
-  if (filters?.assignee) {
-    params.append('filter[assignee][_eq]', filters.assignee);
-  }
-  if (filters?.is_archived !== undefined) {
-    params.append('filter[is_archived][_eq]', String(filters.is_archived));
-  }
-  if (filters?.filter) {
-    // Merge complex filter object into params
-    const buildFilterParams = (obj: Record<string, any>, prefix: string = 'filter') => {
-      for (const [key, value] of Object.entries(obj)) {
-        const paramKey = `${prefix}[${key}]`;
-        if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-          if (key === '_or' || key === '_and') {
-            // For _or/_and, append each item separately
-            (value as any[]).forEach((item, idx) => {
-              for (const [k, v] of Object.entries(item)) {
-                params.append(`${paramKey}[${idx}][${k}]`, JSON.stringify(v));
-              }
-            });
+  const buildBaseParams = (limit: number, offset: number) => {
+    const params = new URLSearchParams();
+    if (filters?.status) {
+      params.append('filter[status][_eq]', filters.status);
+    }
+    if (filters?.assignee) {
+      params.append('filter[assignee][_eq]', filters.assignee);
+    }
+    if (filters?.is_archived !== undefined) {
+      params.append('filter[is_archived][_eq]', String(filters.is_archived));
+    }
+    if (filters?.filter) {
+      const buildFilterParams = (obj: Record<string, any>, prefix: string = 'filter') => {
+        for (const [key, value] of Object.entries(obj)) {
+          const paramKey = `${prefix}[${key}]`;
+          if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+            if (key === '_or' || key === '_and') {
+              (value as any[]).forEach((item, idx) => {
+                for (const [k, v] of Object.entries(item)) {
+                  params.append(`${paramKey}[${idx}][${k}]`, JSON.stringify(v));
+                }
+              });
+            } else {
+              buildFilterParams(value, paramKey);
+            }
           } else {
-            buildFilterParams(value, paramKey);
+            params.append(paramKey, JSON.stringify(value));
           }
-        } else {
-          params.append(paramKey, JSON.stringify(value));
         }
-      }
-    };
-    buildFilterParams(filters.filter);
-  }
-  params.append('limit', String(filters?.limit || 100));
-  params.append('offset', String(filters?.offset || 0));
-  params.append('sort', '-created_at');
-  params.append('_t', String(Date.now())); // cache-busting
+      };
+      buildFilterParams(filters.filter);
+    }
+    params.append('limit', String(limit));
+    params.append('offset', String(offset));
+    params.append('sort', '-created_at');
+    params.append('_t', String(Date.now())); // cache-busting
+    return params;
+  };
 
-  const url = `${PUBLIC_API_BASE}/items/tasks?${params.toString()}`;
-  const result = await fetchJSON<{ data: Task[]; meta: { total: number } }>(url);
+  if (filters?.limit !== undefined) {
+    const clampedLimit = Math.min(100, Math.max(1, filters.limit));
+    const params = buildBaseParams(clampedLimit, Math.max(0, filters.offset || 0));
+    const url = `${PUBLIC_API_BASE}/items/tasks?${params.toString()}`;
+    const result = await fetchJSON<{ data: Task[]; meta: { total: number } }>(url);
+    return {
+      data: result.data,
+      total: result.meta?.total || result.data.length,
+    };
+  }
+
+  // Auto-page in batches of 100 (API4 limit <= 100) so Dashboard & views receive all tasks
+  const allTasks: Task[] = [];
+  const pageLimit = 100;
+  let offset = Math.max(0, filters?.offset || 0);
+  let total = 0;
+
+  for (let page = 0; page < 50; page++) {
+    const params = buildBaseParams(pageLimit, offset);
+    const url = `${PUBLIC_API_BASE}/items/tasks?${params.toString()}`;
+    const result = await fetchJSON<{ data: Task[]; meta: { total: number } }>(url);
+    const batch = Array.isArray(result.data) ? result.data : [];
+    allTasks.push(...batch);
+    total = Number(result.meta?.total ?? allTasks.length);
+    if (batch.length < pageLimit || allTasks.length >= total) {
+      break;
+    }
+    offset += pageLimit;
+  }
 
   return {
-    data: result.data,
-    total: result.meta?.total || result.data.length,
+    data: allTasks,
+    total: total || allTasks.length,
   };
 }
 
@@ -190,8 +217,7 @@ export async function deleteComment(id: string): Promise<void> {
 // ─── Team Members ───────────────────────────────────────────────────
 
 export async function getTeamMembers(): Promise<string[]> {
-  const url = `${PUBLIC_API_BASE}/items/tasks?fields=assignee&limit=1000`;
-  const result = await fetchJSON<{ data: Task[] }>(url);
+  const result = await getTasks();
   const members = Array.from(new Set(result.data.map((t) => t.assignee).filter(Boolean)));
   return members.sort();
 }
@@ -199,12 +225,26 @@ export async function getTeamMembers(): Promise<string[]> {
 // ─── Users ──────────────────────────────────────────────────────────
 
 /**
- * Fetch all users from Directus (for dropdowns in task creation & admin)
+ * Fetch all users from backend (auto-paged in batches of 100)
  */
 export async function getUsers(): Promise<User[]> {
-  const url = `${PUBLIC_API_BASE}/users?fields=id,email,username,first_name,last_name,status,department,position,nickname&limit=500`;
-  const result = await fetchJSON<{ data: User[] }>(url);
-  return result.data || [];
+  const allUsers: User[] = [];
+  const limit = 100;
+  let offset = 0;
+
+  for (let page = 0; page < 50; page++) {
+    const url = `${PUBLIC_API_BASE}/users?limit=${limit}&offset=${offset}`;
+    const result = await fetchJSON<{ data: User[]; meta?: { total?: number } }>(url);
+    const batch = Array.isArray(result.data) ? result.data : [];
+    allUsers.push(...batch);
+    const total = Number(result.meta?.total ?? allUsers.length);
+    if (batch.length < limit || allUsers.length >= total) {
+      break;
+    }
+    offset += limit;
+  }
+
+  return allUsers;
 }
 
 /**
@@ -226,28 +266,6 @@ export async function getUserById(id: string): Promise<User | null> {
 export async function validateUserExists(userId: string): Promise<boolean> {
   const user = await getUserById(userId);
   return user !== null;
-}
-
-// ─── Telegram Notification ──────────────────────────────────────────
-
-export async function sendTelegramNotification(message: string): Promise<void> {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
-
-  if (!botToken || !chatId) {
-    console.warn('Telegram bot not configured. Skipping notification.');
-    return;
-  }
-
-  const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
-  await fetchJSON(url, {
-    method: 'POST',
-    body: JSON.stringify({
-      chat_id: chatId,
-      text: message,
-      parse_mode: 'HTML',
-    }),
-  });
 }
 
 // ─── Health Check ───────────────────────────────────────────────────
@@ -497,7 +515,6 @@ export const api = {
   getUsers,
   getUserById,
   validateUserExists,
-  sendTelegramNotification,
   checkDirectusHealth,
   updateUser,
   uploadAvatar,

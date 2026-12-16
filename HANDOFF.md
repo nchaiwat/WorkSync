@@ -1,7 +1,7 @@
 # WorkSync — Handover & Continuation Guide (HANDOFF.md)
-**อัปเดตล่าสุด:** 10 ธันวาคม 2026  
-**สถานะโปรเจกต์:** Production Ready / Central IAM Enterprise Integration Specification v2.17.0 Full Compliance  
-**Git Branch:** `main` (Synced with `origin/main` — Base Commit `b6f1fce`)
+**อัปเดตล่าสุด:** 16 ธันวาคม 2026  
+**สถานะโปรเจกต์:** Production Ready / Central IAM Enterprise Integration Specification v2.19.0 Full Compliance  
+**Git Branch:** `main`
 
 ---
 
@@ -9,7 +9,7 @@
 
 **WorkSync** คือระบบบริหารจัดการภารกิจและติดตามงาน (Task Tracking & Enterprise Collaboration Platform) แบบ Real-time ที่พัฒนาขึ้นเพื่อตอบโจทย์การทำงานในองค์กร Window Asia รองรับการใช้งานเต็มรูปแบบทั้งบน **Desktop Web** และ **Mobile PWA (Progressive Web App)** 
 
-ระบบเชื่อมต่อกับระบบยืนยันตัวตนกลาง **Window Asia Central IAM (Mode A: Cloud Two-Way)** อย่างสมบูรณ์แบบตามข้อกำหนดมาตรฐานกลาง **v2.17.0** ผ่าน OAuth 2.0 (PKCE S256) และ RS256 JWKS มีระบบกู้คืนฉุกเฉิน (Break-Glass Mode), ระบบป้องกันบอท 3 ชั้นพร้อม Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`), ระบบหมุนเวียนรหัสผ่านท้องถิ่น 90 วัน, ระบบตัดเซสชันอัตโนมัติแบบกำหนดเวลาได้รายแอป (**Configurable Per-App Idle Timeout + Dual-Timer + Coordinated SSO Logout & `prompt=login`**), เอกสารพิมพ์เขียวระบบในแอป (**System Blueprint Docs-as-Code**), การบังคับบันทึก **Client IP Address** ใน `transaction_logs` ทุกเหตุการณ์, ผู้ช่วยอัจฉริยะ **WorkSync Copilot (In-App AI)** แบบ Multi-Provider และระบบสรุปงานประจำวันผ่านอีเมล (Daily Email Digest)
+ระบบเชื่อมต่อกับระบบยืนยันตัวตนกลาง **Window Asia Central IAM (Mode A: Cloud Two-Way)** อย่างสมบูรณ์แบบตามข้อกำหนดมาตรฐานกลาง **v2.19.0** ผ่าน OAuth 2.0 (PKCE S256) และ RS256 JWKS มีระบบกู้คืนฉุกเฉิน (Break-Glass Mode), ระบบป้องกันบอท 3 ชั้นพร้อม Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`), ระบบหมุนเวียนรหัสผ่านท้องถิ่น 90 วัน, ระบบจัดการเซสชันและออกจากระบบตามต้นทาง (**Entry-Origin-Aware Logout & Strict Local Logout Isolation** + Dual-Timer Idle Timeout + `prompt=login`), มาตรการความปลอดภัย **OWASP API Security Top 10 (2023)** ครบทั้ง 10 ข้อ, เอกสารพิมพ์เขียวระบบในแอป (**System Blueprint Docs-as-Code**), การบังคับบันทึก **Client IP Address** ใน `transaction_logs` ทุกเหตุการณ์, ผู้ช่วยอัจฉริยะ **WorkSync Copilot (In-App AI)** แบบ Multi-Provider และระบบสรุปงานประจำวันผ่านอีเมล (Daily Email Digest)
 
 ### 🛠️ เทคโนโลยีหลักในระบบ (Tech Stack)
 - **Backend API:** NestJS 10/11 (TypeScript), Prisma ORM v5.22.0
@@ -67,8 +67,8 @@
 
 ## 🚀 3. ฟังก์ชันและมาตรฐานที่ได้พัฒนาเสร็จสมบูรณ์ (Implemented Features)
 
-### 1. 🔐 Central IAM v2.17.0 (Mode A: Cloud Two-Way) & Directory Governance
-- **Framework Version Handshake (`2.17.0`):** ส่ง `"framework_version": "2.17.0"` และ Header `X-CIAM-Framework-Version: 2.17.0` ใน `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts`
+### 1. 🔐 Central IAM v2.19.0 (Mode A: Cloud Two-Way) & Directory Governance
+- **Framework Version Handshake (`2.19.0`):** ส่ง `"framework_version": "2.19.0"` และ Header `X-CIAM-Framework-Version: 2.19.0` ใน `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts`
 - **OIDC PKCE S256 & RS256 JWKS:** แลกเปลี่ยน Token และตรวจสอบลายเซ็น ID Token จาก Public Keys ของ Central IAM (`https://ciam.windowasia.com/.well-known/jwks.json`) แบบ Dynamic Caching พร้อมบังคับตรวจสอบ `iss` และ `aud` อย่างเข้มงวด และคืน `403 Forbidden` ทันทีสำหรับบัญชีที่ถูกระงับสิทธิ์ (SSO Callback Inactive Guard)
 - **Callback Break-Glass & Origin IP Guard:** บล็อก Callback ด้วย HTTP `503` หากปิด SSO หรือเปิด Break-Glass Mode, แยกบันทึก `ciam_origin_ip` (จาก Claims / Header `X-CIAM-Origin-IP`) คู่กับ `browser_ip` และ `client_ip`
 - **Username & Claims Mapping + Case-Insensitive Resolution:** ให้ความสำคัญกับ `preferred_username` ก่อน `sub` และค้นหาบัญชีด้วย `mode: Prisma.QueryMode.insensitive` ทั้ง Username และ Email
@@ -95,7 +95,12 @@
 ### 5. 📱 Responsive Login UI (หมวด 5.2) & Seamless Logout (หมวด 5.3)
 - **Desktop:** แสดงปุ่ม SSO ขนาดกะทัดรัดด้านบน คั่นด้วย `— หรือเข้าสู่ระบบด้วยชื่อผู้ใช้งาน —` ตามด้วยฟอร์ม Username & Password
 - **Mobile:** แสดงฟอร์ม Username & Password ดั้งเดิมเด่นชัด 100% เป็น Primary CTA และมีปุ่ม SSO ขนาดย่อมด้านล่างสุด
-- **Seamless Logout & Global 401 Interceptor:** ผู้ใช้ SSO ออกจากระบบกลับ `https://ciam.windowasia.com/portal`, ผู้ใช้ Local กลับ `/login` และ `fetchJSON`/`getMe` แยกจัดการ Header `X-Session-Expired: idle_timeout` เพื่อพาไป `/login?reason=idle_timeout&redirect_uri=...`
+- **Seamless Logout & Entry-Origin-Aware Isolation (v2.19.0):** ใช้หลัก Positive-Check Only แยก 3 กรณีชัดเจน: (1) Local/PIN ➔ กลับ `/login` ของ WorkSync เท่านั้น, (2) เข้าตรงแล้วกด SSO (`direct`) ➔ ล้าง CIAM Session ผ่าน `/api/v1/oauth/logout?full_logout=1` แล้วหยุดที่ `/login` ของ WorkSync, (3) เปิดจาก CIAM Portal (`?launch=portal`) ➔ Manual Logout ผ่าน `/api/v1/oauth/logout?return_to_portal=1` และ `fetchJSON`/`getMe` จัดการ Header `X-Session-Expired: idle_timeout` เพื่อพาไป `/login?reason=idle_timeout&redirect_uri=...`
+
+### 5.1 🛡️ OWASP API Security Top 10 (2023) Baseline (หมวด J — v2.18.0)
+- **Authorization & Token Hygiene (API1/API2/API3/API5):** บังคับ `JwtAuthGuard` บน `GET /users`, `GET/POST/DELETE /items/task_comments`, และ `@Sse('stream')`; Anti-Mass Assignment Allowlist ใน `PATCH /users/:id`; Role `AUDITOR` Read-Only Global Guard; `constantTimeEqual` ใน M2M Guard; Verify JWT ใน `/auth/logout`; ปิดกั้น `ADMIN` จาก PIN Login + Lockout 5 ครั้ง/15 นาที
+- **Rate Limits, Pagination & SSRF/XSS Protection (API4/API6/API7/API10):** ขยาย RateLimit Guard (`sso/authorize-url`, `auth/refresh`, `ai/chat`, `smtp/test`, `telegram/test`, `users/announce`, `blueprint/export`); Pagination Cap `<= 100` พร้อม Auto-Paging ฝั่ง Frontend; Body Limit `2MB`; `validateOutboundUrl` + `safeFetch` (`redirect: 'manual'`) บล็อก Cloud Metadata; `escapeHtml` สำหรับ Email/Telegram และ Safe Extension Filter ใน Task Upload
+- **Production Hardening & Cleanup (API8/API9):** Strict CORS Allowlist (`CORS_ORIGINS`), Security Headers (Backend + Next.js + Traefik), Safe HTTP 500 Filter, No Body/Secret Logging, ลบ Dead Route `/api/auth/lookup-email` และไม่ส่ง Secret Env ลง Next.js Client Bundle
 
 ### 6. 🤖 WorkSync Copilot (In-App AI Assistant) (หมวด E)
 - วิดเจ็ต AI Floating Button มุมขวาล่าง (`WorkSyncCopilotWidget`) ตรวจสอบสถานะผ่าน `GET /api/ai/status` และซ่อน Widget 100% เมื่อปิด `ai_copilot_enabled` (ผ่าน Next.js Rewrite `/api/ai/:path*`)
@@ -239,7 +244,11 @@ WorkSync/
 
 ## 🔍 6. ประวัติการแก้ปัญหาและการอัปเกรดล่าสุด (Incident & Upgrade Log)
 
-### 1. Upgrade v2.15.0 → v2.17.0 (10 ธันวาคม 2026 — Commit `b6f1fce`)
+### 1. Upgrade v2.17.0 → v2.19.0 (16 ธันวาคม 2026)
+- **Entry-Origin-Aware Logout & Strict Local Logout Isolation (`v2.19.0`):** ปรับ `auth/start`, `login`, `auth/callback` และ `lib/auth.ts` ให้บันทึก `app_auth_provider` (`sso` | `local`) + `app_launch_origin` (`portal` | `direct`) พร้อมแนบใน JWT, ลบ `else -> ciamPortalUrl` และใช้ Positive-Check Routing ครบ 3 กรณีตามหมวด 5.3/10.6 และอัปเดต Handshake เป็น `"framework_version": "2.19.0"`
+- **OWASP API Security Top 10 (2023) Hardening (`v2.18.0` / หมวด J):** เพิ่ม `safe-fetch.util.ts` (SSRF + `redirect: 'manual'` + `escapeHtml` + `constantTimeEqual`), `rate-limit.guard.ts`, `all-exceptions.filter.ts`, `roles.guard.ts` (`AUDITOR` Read-Only); ปิดช่องโหว่ BOLA/BOPLA/JWT ใน `UsersController`, `CommentsController`, `TasksController` (`@Sse` + Upload Filter), `CiamM2mGuard` และ `POST /auth/logout`; เพิ่ม PIN Lockout + ห้าม `ADMIN` ใช้ PIN; ตั้ง CORS Allowlist, Body Limit `2MB`, Pagination Cap `<= 100` (พร้อม Frontend Auto-Paging), Security Headers (NestJS + Next.js + Traefik) และถอด Dead Route `/api/auth/lookup-email` + Secret Env ใน `next.config.js`
+
+### 2. Upgrade v2.15.0 → v2.17.0 (10 ธันวาคม 2026 — Commit `b6f1fce`)
 - **Zero-Trust Cross-App Idle Timeout & Coordinated SSO Logout (`v2.17.0`):** ปรับ `logoutIdleTimeout()` ให้ล้าง Session ของ WorkSync แล้วนำทางผ่าน `${ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=...` และให้ `/login` / `/auth/start` ส่ง `&prompt=login&reason=idle_timeout` เมื่อผู้ใช้กด SSO หลัง Idle Timeout พร้อมอัปเดต Handshake เป็น `"framework_version": "2.17.0"`
 - **Clock-Skew-Proof Bot Defense (`v2.16.0`):** เพิ่ม `GET /api/v1/auth/login-challenge` (Server-Signed HMAC-SHA256) แทนการนำเวลาเครื่อง Client มาลบกับ Server, รองรับ `X-Challenge-Expired: 1`, ใส่ `autoComplete="username"` / `"current-password"` บนหน้า Login, ขยาย Rate Limit ไปยัง `/auth/login-pin` และ `/auth/sso/callback`, และแก้ `POST /auth/refresh` ให้ตรวจ JWT + Idle Timeout จริง
 - **In-App System Blueprint & Docs-as-Code (`v2.16.0`):** เพิ่ม `docs/blueprint/01..05.md` (Zero-Secrets), `BlueprintModule` (`/api/v1/system/blueprint`, `/export`), mount `./docs/blueprint:/app/docs/blueprint:ro` ใน `docker-compose.yml`, หน้าแท็บ **System Blueprint (Admin)** พร้อม Mermaid/Search/Export/PDF และกฎ **No Doc, No Done** ใน `AGENTS.md` / `.agents/AGENTS.md`
@@ -288,12 +297,10 @@ docker compose restart nextjs-app
 
 เมื่อกลับมาพัฒนาต่อ ให้โฟกัสในประเด็นดังต่อไปนี้:
 
-1. **ทดสอบมาตรฐาน Central IAM v2.17.0 บน Production จริง:**
-   - ตรวจสอบ `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts` (จากหน้า `/applications` บน CIAM) ว่าแสดง `"framework_version": "2.17.0"`
-   - ทดสอบ **SP-Initiated SSO** (`/login`), **IdP-Initiated Portal Launch** (`/auth/start`) และ **Break-Glass Guard** (`503` เมื่อเปิด Break-Glass)
-   - ทดสอบ **Coordinated Idle Session Timeout & `prompt=login`** (ปรับค่าทดลองใน `/admin/settings` เช่น `2` นาที) ตรวจดู Warning Countdown Modal, การนำทางไป `${ciam_base_url}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout`, การบังคับกรอกรหัสผ่านใหม่เมื่อกด SSO ต่อ และบันทึก **TO-01** (`session_idle_timeout`) ในตาราง Audit Logs
-   - ทดสอบ **Server-Signed HMAC Challenge** (`GET /api/v1/auth/login-challenge`) กับ Google Password Manager และ **System Blueprint (Admin)** ในหน้า `/admin/settings?tab=blueprint` (ตรวจสิทธิ์ User ทั่วไปได้ `403`, Export `.md`, Print PDF)
-   - ตรวจสอบคอลัมน์ **Client IP** ใน `transaction_logs` บนหน้า `/admin/settings` ว่าบันทึก IP จริงครบถ้วนไม่มี `NULL` หรือว่าง
+1. **ทดสอบมาตรฐาน Central IAM v2.19.0 บน Production จริง:**
+   - ตรวจสอบ `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts` ว่าแสดง `"framework_version": "2.19.0"`
+   - ทดสอบ **Entry-Origin-Aware Logout 3 กรณี:** (1) Local/PIN Logout & Idle Timeout ➔ หยุดที่ `/login` เท่านั้น, (2) Direct SSO Logout ➔ ผ่าน `/api/v1/oauth/logout?full_logout=1` แล้วหยุดที่ `/login`, (3) Portal Launch (`/auth/start?launch=portal`) Manual Logout ➔ ผ่าน `/api/v1/oauth/logout?return_to_portal=1` กลับ `/portal`
+   - ทดสอบ **OWASP API Security Controls:** ตรวจว่า `ADMIN` ถูกบล็อกไม่ให้ใช้/ตั้ง PIN, `AUDITOR` ถูกบล็อก `403` บนคำขอเขียน, `GET /users` / `/items/task_comments` / `/items/tasks/stream` ปฏิเสธเมื่อไม่มี JWT, และ Rate Limit/Security Headers ทำงานครบถ้วน
 2. **ตั้งค่า In-App AI Copilot กับ External LLM / Local Ollama:**
    - เข้าหน้า `/admin/settings` หัวข้อ **"🤖 3. ผู้ช่วยอัจฉริยะส่วนตัว (In-App AI Copilot)"**
    - ทดสอบเชื่อมต่อกับ Provider ที่องค์กรเลือกใช้ (`google`, `openai`, `anthropic`, `ollama`, `custom`)

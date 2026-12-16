@@ -18,6 +18,7 @@ import { TransactionLogsService } from '../transaction-logs/transaction-logs.ser
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { EmailService } from '../email/email.service';
 import { extractClientIp } from '../common/ip.util';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import * as express from 'express';
 import { Role } from '@prisma/client';
 
@@ -35,6 +36,14 @@ export class SettingsController {
     const user = req.user as any;
     if (!user || user.role !== Role.ADMIN) {
       throw new ForbiddenException('เฉพาะผู้ดูแลระบบเท่านั้นที่มีสิทธิ์เข้าถึงส่วนนี้');
+    }
+    return user;
+  }
+
+  private checkAdminOrAuditor(req: express.Request) {
+    const user = req.user as any;
+    if (!user || (user.role !== Role.ADMIN && user.role !== Role.AUDITOR)) {
+      throw new ForbiddenException('เฉพาะผู้ดูแลระบบหรือผู้ตรวจสอบเท่านั้นที่มีสิทธิ์เข้าถึงส่วนนี้');
     }
     return user;
   }
@@ -88,8 +97,9 @@ export class SettingsController {
   @UseGuards(JwtAuthGuard)
   @Get('ciam-sso/logs')
   async getCiamLogs(@Query('category') category: string, @Query('limit') limit: string, @Req() req: express.Request) {
-    this.checkAdmin(req);
-    const limitNum = limit ? parseInt(limit, 10) : 50;
+    this.checkAdminOrAuditor(req);
+    const parsedLimit = limit ? parseInt(limit, 10) : 50;
+    const limitNum = Math.min(100, Math.max(1, isNaN(parsedLimit) ? 50 : parsedLimit));
     const logs = await this.transactionLogsService.getRecentLogs(category || undefined, limitNum);
     return {
       status: 'success',
@@ -116,7 +126,8 @@ export class SettingsController {
     return await this.settingsService.updateSmtpConfig(body, user.username || user.name, ip);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ limit: 5, windowSec: 60, scope: 'user', actionName: 'SMTP_TEST_RATE_LIMITED' })
   @Post('smtp/test')
   async testSmtpSettings(@Body() body: { recipient: string }, @Req() req: express.Request) {
     this.checkAdmin(req);

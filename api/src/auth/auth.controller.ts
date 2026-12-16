@@ -20,6 +20,7 @@ import { SettingsService } from '../settings/settings.service';
 import { TransactionLogsService } from '../transaction-logs/transaction-logs.service';
 import { JwtService } from '@nestjs/jwt';
 import { extractClientIp } from '../common/ip.util';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import * as express from 'express';
 
 @Controller()
@@ -155,8 +156,10 @@ export class AuthController {
     let decoded: any = null;
     if (token) {
       try {
-        decoded = this.jwtService.decode(token);
-      } catch {}
+        decoded = this.jwtService.verify(token, { ignoreExpiration: true });
+      } catch {
+        decoded = null;
+      }
     }
 
     const reason = body?.reason === 'idle_timeout' ? 'idle_timeout' : 'logout';
@@ -211,15 +214,17 @@ export class AuthController {
       throw new UnauthorizedException('ข้อมูลไม่ครบถ้วน');
     }
 
-    const user = await this.authService.validateUserPin(username, pin_code, device_token);
+    const user = await this.authService.validateUserPin(username, pin_code, device_token, ip);
     if (!user) {
       throw new UnauthorizedException('PIN Code หรือเครื่องที่เข้าใช้งานไม่ถูกต้อง หรือเครื่องนี้ยังไม่ได้รับอนุญาต');
     }
 
-    const tokenData = await this.authService.login(user);
+    const tokenData = await this.authService.login(user, { authProvider: 'local' });
     return { data: tokenData };
   }
 
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 20, windowSec: 60, scope: 'ip', actionName: 'AUTH_REFRESH_RATE_LIMITED' })
   @Post('auth/refresh')
   async refresh(
     @Body() body: any,
@@ -230,7 +235,7 @@ export class AuthController {
       throw new UnauthorizedException('Refresh token is required');
     }
 
-    let decoded: { sub: string; sid?: string };
+    let decoded: { sub: string; sid?: string; auth_provider?: 'sso' | 'local'; launch_origin?: 'portal' | 'direct' };
     try {
       decoded = this.jwtService.verify(body.refresh_token);
     } catch {
@@ -270,7 +275,10 @@ export class AuthController {
       throw new UnauthorizedException('เซสชันหมดอายุแล้ว กรุณาเข้าสู่ระบบใหม่');
     }
 
-    const tokenData = await this.authService.login(user);
+    const tokenData = await this.authService.login(user, {
+      authProvider: decoded.auth_provider || 'local',
+      launchOrigin: decoded.launch_origin || 'direct',
+    });
     return { data: tokenData };
   }
 

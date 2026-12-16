@@ -5,11 +5,19 @@ import { PrismaService } from '../prisma/prisma.service';
 export class LoginLogsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll() {
-    return this.prisma.loginLog.findMany({
-      orderBy: {
-        createdAt: 'desc',
-      },
-    });
+  async findPaginated(limit = 100, offset = 0) {
+    const take = Math.min(100, Math.max(1, limit));
+    const skip = Math.max(0, offset);
+    const [logs, total] = await Promise.all([
+      this.prisma.loginLog.findMany({
+        orderBy: {
+          createdAt: 'desc',
+        },
+        take,
+        skip,
+      }),
+      this.prisma.loginLog.count(),
+    ]);
+    return { logs, total };
   }
 }

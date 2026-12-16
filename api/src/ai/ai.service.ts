@@ -2,6 +2,7 @@ import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { TransactionLogsService } from '../transaction-logs/transaction-logs.service';
+import { safeFetch, validateOutboundUrl } from '../common/safe-fetch.util';
 import { Role } from '@prisma/client';
 
 export const ZERO_TRAINING_PRIVACY_HEADERS: Record<string, string> = {
@@ -86,7 +87,14 @@ export class AiService {
       changedFields.push('ai_model');
     }
     if (data.base_url !== undefined) {
-      await this.settingsService.set('ai_base_url', String(data.base_url || ''), 'ai_copilot', 'string');
+      const cleanBaseUrl = String(data.base_url || '').trim();
+      if (cleanBaseUrl !== '') {
+        const provider = String(data.provider || (await this.settingsService.get('ai_provider', 'google')));
+        validateOutboundUrl(cleanBaseUrl, {
+          allowHttpPrivate: provider === 'ollama' || provider === 'custom',
+        });
+      }
+      await this.settingsService.set('ai_base_url', cleanBaseUrl, 'ai_copilot', 'string');
       changedFields.push('ai_base_url');
     }
     if (data.system_prompt !== undefined) {
@@ -134,14 +142,17 @@ export class AiService {
 
     if (provider === 'google') {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${cleanKey}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...ZERO_TRAINING_PRIVACY_HEADERS },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      const res = await safeFetch(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...ZERO_TRAINING_PRIVACY_HEADERS },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+          }),
+        },
+        { timeoutMs },
+      );
       if (!res.ok) {
         const errText = await res.text();
         throw new Error(`Google AI API Error (${res.status}): ${errText}`);
@@ -154,22 +165,25 @@ export class AiService {
 
     if (provider === 'anthropic') {
       const url = `${cleanBase || 'https://api.anthropic.com'}/v1/messages`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': cleanKey,
-          'anthropic-version': '2023-06-01',
-          ...ZERO_TRAINING_PRIVACY_HEADERS,
+      const res = await safeFetch(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': cleanKey,
+            'anthropic-version': '2023-06-01',
+            ...ZERO_TRAINING_PRIVACY_HEADERS,
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: 1024,
+            system: systemPrompt,
+            messages: [{ role: 'user', content: userPrompt }],
+          }),
         },
-        body: JSON.stringify({
-          model,
-          max_tokens: 1024,
-          system: systemPrompt,
-          messages: [{ role: 'user', content: userPrompt }],
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+        { timeoutMs },
+      );
       if (!res.ok) {
         const errText = await res.text();
         throw new Error(`Anthropic API Error (${res.status}): ${errText}`);
@@ -182,23 +196,26 @@ export class AiService {
 
     if (provider === 'ollama') {
       const url = `${cleanBase || 'http://localhost:11434'}/api/chat`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(cleanKey ? { Authorization: `Bearer ${cleanKey}` } : {}),
-          ...ZERO_TRAINING_PRIVACY_HEADERS,
+      const res = await safeFetch(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(cleanKey ? { Authorization: `Bearer ${cleanKey}` } : {}),
+            ...ZERO_TRAINING_PRIVACY_HEADERS,
+          },
+          body: JSON.stringify({
+            model,
+            stream: false,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+          }),
         },
-        body: JSON.stringify({
-          model,
-          stream: false,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+        { allowHttpPrivate: true, timeoutMs },
+      );
       if (!res.ok) {
         const errText = await res.text();
         throw new Error(`Ollama API Error (${res.status}): ${errText}`);
@@ -212,23 +229,26 @@ export class AiService {
     // openai or custom OpenAI-compatible proxy
     const base = cleanBase || 'https://api.openai.com/v1';
     const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(cleanKey ? { Authorization: `Bearer ${cleanKey}` } : {}),
-        ...ZERO_TRAINING_PRIVACY_HEADERS,
+    const res = await safeFetch(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(cleanKey ? { Authorization: `Bearer ${cleanKey}` } : {}),
+          ...ZERO_TRAINING_PRIVACY_HEADERS,
+        },
+        body: JSON.stringify({
+          model,
+          store: false,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
       },
-      body: JSON.stringify({
-        model,
-        store: false,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+      { allowHttpPrivate: provider === 'custom', timeoutMs },
+    );
     if (!res.ok) {
       const errText = await res.text();
       throw new Error(`${provider.toUpperCase()} API Error (${res.status}): ${errText}`);

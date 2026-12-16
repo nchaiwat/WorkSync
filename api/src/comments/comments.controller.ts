@@ -6,14 +6,20 @@ import {
   Body,
   Param,
   Query,
+  Req,
   UseGuards,
+  ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import { CommentsService } from './comments.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { Role } from '@prisma/client';
+import * as express from 'express';
 
 @Controller('items/task_comments')
+@UseGuards(JwtAuthGuard)
 export class CommentsController {
   constructor(
     private readonly commentsService: CommentsService,
@@ -21,13 +27,27 @@ export class CommentsController {
     private readonly prisma: PrismaService,
   ) {}
 
+  private resolveDisplayName(user: any): string {
+    if (!user) return 'ผู้ใช้งาน';
+    if (user.nickname) {
+      return `${user.nickname} (${user.firstName || user.username})`;
+    }
+    return user.firstName || user.username || 'ผู้ใช้งาน';
+  }
+
   @Get()
-  async findAll(@Query() query: any) {
+  async findAll(
+    @Query() query: any,
+    @Query('limit') rawLimit?: string,
+    @Query('offset') rawOffset?: string,
+  ) {
     const taskId = query?.filter?.task?._eq || query['filter[task][_eq]'];
     if (!taskId) {
       return { data: [] };
     }
-    const comments = await this.commentsService.findAllByTaskId(taskId);
+    const limit = Math.min(100, Math.max(1, Number(rawLimit) || 100));
+    const offset = Math.max(0, Number(rawOffset) || 0);
+    const comments = await this.commentsService.findAllByTaskId(taskId, limit, offset);
     const formatted = comments.map((c) => ({
       id: c.id,
       task: c.task,
@@ -39,12 +59,14 @@ export class CommentsController {
     return { data: formatted };
   }
 
-  @UseGuards(JwtAuthGuard)
   @Post()
-  async create(@Body() body: any) {
+  async create(@Body() body: any, @Req() req: express.Request) {
+    const currentUser = req.user as any;
+    const authorDisplay = this.resolveDisplayName(currentUser);
+
     const c = await this.commentsService.create({
       task: body.task,
-      user: body.user,
+      user: authorDisplay,
       message: body.message,
       updateKey: body.update_key,
     });
@@ -55,23 +77,14 @@ export class CommentsController {
           where: { id: body.task },
           select: { title: true },
         });
-        let senderName = 'เพื่อนร่วมงาน';
-        if (body.user) {
-          const sender = await this.prisma.user.findUnique({
-            where: { id: body.user },
-            select: { firstName: true, nickname: true, username: true },
-          });
-          if (sender) {
-            senderName = sender.nickname || sender.firstName || sender.username;
-          }
-        }
+        const senderName = currentUser.nickname || currentUser.firstName || currentUser.username || 'เพื่อนร่วมงาน';
         this.notificationsService.scanAndNotifyMentions(
           body.message,
           senderName,
           body.task,
           task?.title || 'ภารกิจ',
         ).catch(() => {});
-      } catch (err) {
+      } catch {
         // ignore notification error
       }
     }
@@ -87,9 +100,33 @@ export class CommentsController {
     return { data: formatted };
   }
 
-  @UseGuards(JwtAuthGuard)
   @Delete(':id')
-  async remove(@Param('id') id: string) {
+  async remove(@Param('id') id: string, @Req() req: express.Request) {
+    const currentUser = req.user as any;
+    const comment = await this.commentsService.findOne(id);
+    if (!comment) {
+      throw new NotFoundException('ไม่พบคอมเมนต์');
+    }
+
+    const isAdmin = currentUser.role === Role.ADMIN;
+    const authorDisplay = this.resolveDisplayName(currentUser);
+    const possibleOwnNames = new Set(
+      [
+        authorDisplay,
+        currentUser.id,
+        currentUser.username,
+        currentUser.firstName,
+        `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim(),
+        currentUser.nickname,
+      ]
+        .filter(Boolean)
+        .map((s) => String(s).trim().toLowerCase()),
+    );
+
+    if (!isAdmin && !possibleOwnNames.has(String(comment.user || '').trim().toLowerCase())) {
+      throw new ForbiddenException('ไม่มีสิทธิ์ลบความคิดเห็นของผู้อื่น');
+    }
+
     await this.commentsService.remove(id);
     return { data: { success: true } };
   }

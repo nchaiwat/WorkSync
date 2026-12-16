@@ -142,6 +142,7 @@ export default function LoginPage() {
         callbackUri,
         forceReauth ? { prompt: 'login', reason: 'idle_timeout' } : undefined,
       );
+      sessionStorage.setItem('app_pending_launch_origin', 'direct');
       sessionStorage.setItem('sso_code_verifier', data.code_verifier);
       sessionStorage.setItem('sso_state', data.state);
       window.location.href = data.authorize_url;
@@ -173,6 +174,10 @@ export default function LoginPage() {
       document.cookie = `directus_token=${result.access_token}; path=/; max-age=${tokenMaxAge}; SameSite=Lax`;
       document.cookie = `directus_refresh=${result.refresh_token}; path=/; max-age=604800; SameSite=Lax`;
       document.cookie = `directus_username=${encodeURIComponent(lastUsername)}; path=/; max-age=604800; SameSite=Lax`;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('app_auth_provider', 'local');
+        localStorage.setItem('app_launch_origin', 'direct');
+      }
       try {
         sessionStorage.removeItem('sso_force_reauth');
       } catch {}
@@ -214,6 +219,7 @@ export default function LoginPage() {
       if (typeof window !== 'undefined') {
         localStorage.setItem('worksync_login_type', loginType);
         localStorage.setItem('app_auth_provider', 'local');
+        localStorage.setItem('app_launch_origin', 'direct');
         try {
           sessionStorage.removeItem('sso_force_reauth');
         } catch {}

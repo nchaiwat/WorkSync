@@ -209,7 +209,11 @@ function clearAuthClientStorage() {
   document.cookie = 'directus_first_name=; path=/; max-age=0';
   if (typeof window !== 'undefined') {
     localStorage.removeItem('app_auth_provider');
+    localStorage.removeItem('app_launch_origin');
+    localStorage.removeItem('app_ciam_portal_url');
+    localStorage.removeItem('app_ciam_sso_active');
     localStorage.removeItem('worksync_last_activity_ts');
+    sessionStorage.removeItem('app_pending_launch_origin');
     sessionStorage.removeItem('sso_code_verifier');
     sessionStorage.removeItem('sso_state');
   }
@@ -234,50 +238,76 @@ export function notifyLogout(reason: 'manual' | 'idle_timeout' = 'manual', usern
   }
 }
 
-export function logoutIdleTimeout(redirectPath?: string) {
+function performLogout(reason?: 'idle_timeout', redirectPath?: string) {
   if (typeof window === 'undefined') return;
-  const ciamBaseUrl = (localStorage.getItem('app_ciam_base_url') || '').trim().replace(/\/+$/, '');
-  const ssoActive = localStorage.getItem('app_ciam_sso_active');
 
-  notifyLogout('idle_timeout');
+  const authProvider = localStorage.getItem('app_auth_provider');
+  const launchOrigin = localStorage.getItem('app_launch_origin');
+  const ciamBaseUrl = (localStorage.getItem('app_ciam_base_url') || '').trim().replace(/\/+$/, '');
+  const isSsoSession = authProvider === 'sso' || authProvider === 'ciam_sso';
+  const isIdle = reason === 'idle_timeout';
+
+  notifyLogout(isIdle ? 'idle_timeout' : 'manual');
   clearAuthClientStorage();
 
   const target = redirectPath || window.location.pathname || '/';
-  const spokeLoginUrl = `${window.location.origin}/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(target)}`;
+  const spokeLoginUrl = isIdle
+    ? `${window.location.origin}/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(target)}`
+    : `${window.location.origin}/login`;
 
-  if (ciamBaseUrl && ssoActive !== 'false') {
-    window.location.href = `${ciamBaseUrl}/api/v1/oauth/logout?full_logout=1&reason=idle_timeout&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
-  } else {
-    window.location.href = `/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(target)}`;
+  // Positive-Check Only (v2.19.0 Section 5.3 / 10.6):
+  // - Local / PIN / Unknown sessions ALWAYS stay on Spoke /login (never route through CIAM).
+  // - Only active SSO sessions with ciamBaseUrl call CIAM end-session endpoint.
+  if (isSsoSession && ciamBaseUrl) {
+    if (!isIdle && launchOrigin === 'portal') {
+      window.location.href = `${ciamBaseUrl}/api/v1/oauth/logout?return_to_portal=1&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
+      return;
+    }
+    const reasonQs = isIdle ? '&reason=idle_timeout' : '';
+    window.location.href = `${ciamBaseUrl}/api/v1/oauth/logout?full_logout=1${reasonQs}&post_logout_redirect_uri=${encodeURIComponent(spokeLoginUrl)}`;
+    return;
   }
+
+  window.location.href = isIdle
+    ? `/login?reason=idle_timeout&redirect_uri=${encodeURIComponent(target)}`
+    : '/login';
+}
+
+export function logoutIdleTimeout(redirectPath?: string) {
+  performLogout('idle_timeout', redirectPath);
 }
 
 export function logout() {
-  const authProvider = typeof window !== 'undefined' ? localStorage.getItem('app_auth_provider') : null;
-  const ciamPortalUrl =
-    (typeof window !== 'undefined' && localStorage.getItem('app_ciam_portal_url')) ||
-    'https://ciam.windowasia.com/portal';
-
-  notifyLogout('manual');
-  clearAuthClientStorage();
-
-  if (authProvider === 'local') {
-    window.location.href = '/login';
-  } else {
-    window.location.href = ciamPortalUrl;
-  }
+  performLogout();
 }
 
 // ─── Admin Functions ────────────────────────────────────────────────
 
 export const admin = {
   async getUsers(token: string) {
-    const res = await fetch(
-      `${API_BASE}/users?fields=id,email,username,first_name,last_name,status,role.name,role.id,department,position,manager,colleagues,is_ad_auth`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    const data = await res.json();
-    return data;
+    const allUsers: any[] = [];
+    const limit = 100;
+    let offset = 0;
+
+    for (let page = 0; page < 50; page++) {
+      const res = await fetch(
+        `${API_BASE}/users?limit=${limit}&offset=${offset}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!res.ok) {
+        throw new Error('ไม่สามารถดึงข้อมูลผู้ใช้งานได้');
+      }
+      const json = await res.json();
+      const batch = Array.isArray(json.data) ? json.data : [];
+      allUsers.push(...batch);
+      const total = Number(json.meta?.total ?? allUsers.length);
+      if (batch.length < limit || allUsers.length >= total) {
+        break;
+      }
+      offset += limit;
+    }
+
+    return { data: allUsers, meta: { total: allUsers.length } };
   },
 
   async createUser(
@@ -337,14 +367,28 @@ export const admin = {
   },
 
   async getLoginLogs(token: string) {
-    const res = await fetch(`${API_BASE}/auth/login-logs`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      throw new Error('ไม่สามารถดึงข้อมูลประวัติการเข้าใช้งานได้');
+    const allLogs: any[] = [];
+    const limit = 100;
+    let offset = 0;
+
+    for (let page = 0; page < 5; page++) {
+      const res = await fetch(`${API_BASE}/auth/login-logs?limit=${limit}&offset=${offset}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        throw new Error('ไม่สามารถดึงข้อมูลประวัติการเข้าใช้งานได้');
+      }
+      const json = await res.json();
+      const batch = Array.isArray(json.data) ? json.data : [];
+      allLogs.push(...batch);
+      const total = Number(json.meta?.total ?? allLogs.length);
+      if (batch.length < limit || allLogs.length >= total) {
+        break;
+      }
+      offset += limit;
     }
-    const data = await res.json();
-    return data;
+
+    return { data: allLogs, meta: { total: allLogs.length } };
   },
 
   async getCiamSettings(token: string) {

@@ -4,6 +4,7 @@ import { Task } from '@prisma/client';
 import { TelegramService } from '../telegram/telegram.service';
 import { UsersService } from '../users/users.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { escapeHtml } from '../common/safe-fetch.util';
 import { Subject, Observable } from 'rxjs';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -125,11 +126,11 @@ export class TasksService implements OnModuleInit {
         const reminderMsg =
           `${notifyHeader()}\n` +
           `${timingText}\n\n` +
-          `📌 <b>หัวข้อ:</b> ${task.title}\n` +
-          `👤 <b>ผู้รับผิดชอบ:</b> ${task.assignee}\n` +
+          `📌 <b>หัวข้อ:</b> ${escapeHtml(task.title)}\n` +
+          `👤 <b>ผู้รับผิดชอบ:</b> ${escapeHtml(task.assignee)}\n` +
           `📊 <b>Progress:</b> ${task.progress}%\n` +
           `📅 <b>กำหนดส่ง:</b> ${deadlineStr}\n` +
-          `⚙️ <b>สถานะ:</b> ${STATUS_LABELS[task.status] || task.status}\n\n` +
+          `⚙️ <b>สถานะ:</b> ${STATUS_LABELS[task.status] || escapeHtml(task.status)}\n\n` +
           `👉 กรุณาเข้าสู่ระบบ WorkSync เพื่ออัปเดตความคืบหน้าของงานครับ`;
 
         await this.telegramService.broadcastNotification(assigneeIds, reminderMsg);
@@ -327,14 +328,14 @@ export class TasksService implements OnModuleInit {
             const assignMessage =
               `${notifyHeader()}\n` +
               `🎯 <b>คุณได้รับมอบหมายงานใหม่!</b>\n\n` +
-              `📌 <b>หัวข้อ:</b> ${task.title}\n` +
-              `👔 <b>ผู้มอบหมาย:</b> ${creatorDisplayName}\n` +
-              `👤 <b>ผู้รับผิดชอบ:</b> ${task.assignee}\n` +
+              `📌 <b>หัวข้อ:</b> ${escapeHtml(task.title)}\n` +
+              `👔 <b>ผู้มอบหมาย:</b> ${escapeHtml(creatorDisplayName)}\n` +
+              `👤 <b>ผู้รับผิดชอบ:</b> ${escapeHtml(task.assignee)}\n` +
               `📊 <b>Progress:</b> ${task.progress}%\n` +
-              (task.manager ? `👔 <b>Manager:</b> ${task.manager}\n` : '') +
-              (collabList.length > 0 ? `👥 <b>เพื่อนร่วมงาน:</b> ${collabList.join(', ')}\n` : '') +
+              (task.manager ? `👔 <b>Manager:</b> ${escapeHtml(task.manager)}\n` : '') +
+              (collabList.length > 0 ? `👥 <b>เพื่อนร่วมงาน:</b> ${escapeHtml(collabList.join(', '))}\n` : '') +
               `📅 <b>กำหนดส่ง:</b> ${deadlineStr}\n` +
-              `⚙️ <b>สถานะ:</b> ${STATUS_LABELS[task.status] || task.status}`;
+              `⚙️ <b>สถานะ:</b> ${STATUS_LABELS[task.status] || escapeHtml(task.status)}`;
 
             await this.telegramService.broadcastNotification(assigneeIds, assignMessage);
           }
@@ -351,14 +352,14 @@ export class TasksService implements OnModuleInit {
             const teamMessage =
               `${notifyHeader()}\n` +
               `📋 <b>มีการมอบหมายงานใหม่ในทีม!</b>\n\n` +
-              `📌 <b>หัวข้อ:</b> ${task.title}\n` +
-              `👔 <b>ผู้มอบหมาย:</b> ${creatorDisplayName}\n` +
-              `👤 <b>ผู้รับผิดชอบ:</b> ${task.assignee}\n` +
+              `📌 <b>หัวข้อ:</b> ${escapeHtml(task.title)}\n` +
+              `👔 <b>ผู้มอบหมาย:</b> ${escapeHtml(creatorDisplayName)}\n` +
+              `👤 <b>ผู้รับผิดชอบ:</b> ${escapeHtml(task.assignee)}\n` +
               `📊 <b>Progress:</b> ${task.progress}%\n` +
-              (task.manager ? `👔 <b>Manager:</b> ${task.manager}\n` : '') +
-              (collabList.length > 0 ? `👥 <b>เพื่อนร่วมงาน:</b> ${collabList.join(', ')}\n` : '') +
+              (task.manager ? `👔 <b>Manager:</b> ${escapeHtml(task.manager)}\n` : '') +
+              (collabList.length > 0 ? `👥 <b>เพื่อนร่วมงาน:</b> ${escapeHtml(collabList.join(', '))}\n` : '') +
               `📅 <b>กำหนดส่ง:</b> ${deadlineStr}\n` +
-              `⚙️ <b>สถานะ:</b> ${STATUS_LABELS[task.status] || task.status}`;
+              `⚙️ <b>สถานะ:</b> ${STATUS_LABELS[task.status] || escapeHtml(task.status)}`;
 
             await this.telegramService.broadcastNotification(otherIds, teamMessage);
           }
@@ -369,13 +370,13 @@ export class TasksService implements OnModuleInit {
             const message =
               `${notifyHeader()}\n` +
               `🆕 <b>มีงานใหม่ที่เกี่ยวข้องกับคุณ!</b>\n\n` +
-              `📌 <b>หัวข้อ:</b> ${task.title}\n` +
-              `👤 <b>ผู้รับผิดชอบ:</b> ${task.assignee}\n` +
+              `📌 <b>หัวข้อ:</b> ${escapeHtml(task.title)}\n` +
+              `👤 <b>ผู้รับผิดชอบ:</b> ${escapeHtml(task.assignee)}\n` +
               `📊 <b>Progress:</b> ${task.progress}%\n` +
-              (task.manager ? `👔 <b>Manager:</b> ${task.manager}\n` : '') +
-              (collabList.length > 0 ? `👥 <b>เพื่อนร่วมงาน:</b> ${collabList.join(', ')}\n` : '') +
+              (task.manager ? `👔 <b>Manager:</b> ${escapeHtml(task.manager)}\n` : '') +
+              (collabList.length > 0 ? `👥 <b>เพื่อนร่วมงาน:</b> ${escapeHtml(collabList.join(', '))}\n` : '') +
               `📅 <b>กำหนดส่ง:</b> ${deadlineStr}\n` +
-              `⚙️ <b>สถานะ:</b> ${STATUS_LABELS[task.status] || task.status}`;
+              `⚙️ <b>สถานะ:</b> ${STATUS_LABELS[task.status] || escapeHtml(task.status)}`;
 
             await this.telegramService.broadcastNotification(notifyIds, message);
           }
@@ -409,6 +410,43 @@ export class TasksService implements OnModuleInit {
       },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  async findAllPaginated(filters: {
+    status?: string;
+    assignee?: string;
+    isArchived?: boolean;
+    createdBy?: string;
+    limit: number;
+    offset: number;
+  }): Promise<{ tasks: any[]; total: number }> {
+    const whereClause: any = {};
+    if (filters.status) whereClause.status = filters.status;
+    if (filters.assignee) whereClause.assignee = filters.assignee;
+    if (filters.createdBy) whereClause.createdBy = filters.createdBy;
+    whereClause.isArchived = filters.isArchived !== undefined ? filters.isArchived : false;
+
+    const take = Math.min(100, Math.max(1, filters.limit || 100));
+    const skip = Math.max(0, filters.offset || 0);
+
+    const [tasks, total] = await Promise.all([
+      this.prisma.task.findMany({
+        where: whereClause,
+        include: {
+          likes: {
+            include: {
+              user: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take,
+        skip,
+      }),
+      this.prisma.task.count({ where: whereClause }),
+    ]);
+
+    return { tasks, total };
   }
 
   async findOne(id: string): Promise<any> {
@@ -558,10 +596,10 @@ export class TasksService implements OnModuleInit {
             const message =
               `${notifyHeader()}\n` +
               `📦 <b>เจ้าของโครงการได้เก็บถาวรงาน (Archive)!</b>\n\n` +
-              `📌 <b>หัวข้อ:</b> ${task.title}\n` +
-              `👤 <b>ผู้รับผิดชอบ:</b> ${task.assignee}\n` +
-              `👤 <b>เจ้าของงาน (Owner):</b> ${creatorName}\n` +
-              `💬 <b>เหตุผลการเก็บถาวร:</b> ${task.archiveReason || 'ไม่ระบุ'}`;
+              `📌 <b>หัวข้อ:</b> ${escapeHtml(task.title)}\n` +
+              `👤 <b>ผู้รับผิดชอบ:</b> ${escapeHtml(task.assignee)}\n` +
+              `👤 <b>เจ้าของงาน (Owner):</b> ${escapeHtml(creatorName)}\n` +
+              `💬 <b>เหตุผลการเก็บถาวร:</b> ${escapeHtml(task.archiveReason || 'ไม่ระบุ')}`;
 
             await this.telegramService.broadcastNotification(notifyIds, message);
           }
@@ -592,13 +630,16 @@ export class TasksService implements OnModuleInit {
                 const cleanText = firstSection.replace(/^\[[^\]]+\]/, '').trim();
                 if (cleanText) {
                   const backendUrl = process.env.BACKEND_URL || 'http://localhost:4000';
-                  const formattedText = cleanText.replace(
-                    /\[attachment:([^|\]]+)\|name:([^\]]+)\]/g,
-                    (match, url, name) => {
+                  const tokens: string[] = [];
+                  const escaped = escapeHtml(
+                    cleanText.replace(/\[attachment:([^|\]]+)\|name:([^\]]+)\]/g, (match, url, name) => {
+                      const idx = tokens.length;
                       const absoluteUrl = url.startsWith('http') ? url : `${backendUrl}${url}`;
-                      return `📎 <a href="${absoluteUrl}">${name}</a>`;
-                    }
+                      tokens.push(`📎 <a href="${escapeHtml(absoluteUrl)}">${escapeHtml(name)}</a>`);
+                      return `__ATTACH_${idx}__`;
+                    }),
                   );
+                  const formattedText = escaped.replace(/__ATTACH_(\d+)__/g, (_, i) => tokens[Number(i)] || '');
                   changes.push(`📝 <b>ความคืบหน้าล่าสุด:</b>\n${formattedText}`);
                 }
               }
@@ -606,8 +647,8 @@ export class TasksService implements OnModuleInit {
               const message =
                 `${notifyHeader()}\n` +
                 `📈 <b>อัปเดตงาน!</b>\n\n` +
-                `📌 <b>หัวข้อ:</b> ${task.title}\n` +
-                `👤 <b>ผู้รับผิดชอบ:</b> ${task.assignee}\n` +
+                `📌 <b>หัวข้อ:</b> ${escapeHtml(task.title)}\n` +
+                `👤 <b>ผู้รับผิดชอบ:</b> ${escapeHtml(task.assignee)}\n` +
                 `📊 <b>Progress:</b> ${task.progress}%\n` +
                 changes.join('\n');
 
@@ -639,10 +680,10 @@ export class TasksService implements OnModuleInit {
       const message =
         `${notifyHeader()}\n` +
         `🗑️ <b>งานถูกลบแล้ว (Deleted)!</b>\n\n` +
-        `📌 <b>หัวข้อ:</b> ${task.title}\n` +
-        `👤 <b>ผู้รับผิดชอบ:</b> ${task.assignee}\n` +
-        `👤 <b>ผู้ลบงาน:</b> ${deleterName}\n` +
-        `💬 <b>เหตุผลการลบ:</b> ${reason || 'ไม่ระบุ'}`;
+        `📌 <b>หัวข้อ:</b> ${escapeHtml(task.title)}\n` +
+        `👤 <b>ผู้รับผิดชอบ:</b> ${escapeHtml(task.assignee)}\n` +
+        `👤 <b>ผู้ลบงาน:</b> ${escapeHtml(deleterName)}\n` +
+        `💬 <b>เหตุผลการลบ:</b> ${escapeHtml(reason || 'ไม่ระบุ')}`;
 
       await this.telegramService.broadcastNotification(notifyIds, message);
     }

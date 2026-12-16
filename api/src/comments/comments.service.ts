@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Comment } from '@prisma/client';
 import { TelegramService } from '../telegram/telegram.service';
 import { UsersService } from '../users/users.service';
+import { escapeHtml } from '../common/safe-fetch.util';
 
 function notifyHeader(): string {
   const now = new Date();
@@ -89,9 +90,9 @@ export class CommentsService {
             const message =
               `${notifyHeader()}\n` +
               `💬 <b>มีคนแสดงความคิดเห็นในงานของคุณ!</b>\n\n` +
-              `📌 <b>หัวข้อ:</b> ${task.title}\n` +
-              `👤 <b>ผู้เขียน:</b> ${data.user}\n` +
-              `📝 <b>ข้อความ:</b>\n${data.message}`;
+              `📌 <b>หัวข้อ:</b> ${escapeHtml(task.title)}\n` +
+              `👤 <b>ผู้เขียน:</b> ${escapeHtml(data.user)}\n` +
+              `📝 <b>ข้อความ:</b>\n${escapeHtml(data.message)}`;
 
             await this.telegramService.sendDirectMessage(assigneeTelegramId, message);
           }
@@ -104,10 +105,16 @@ export class CommentsService {
     return comment;
   }
 
-  async findAllByTaskId(taskId: string): Promise<Comment[]> {
+  async findOne(id: string): Promise<Comment | null> {
+    return this.prisma.comment.findUnique({ where: { id } });
+  }
+
+  async findAllByTaskId(taskId: string, limit = 100, offset = 0): Promise<Comment[]> {
     return this.prisma.comment.findMany({
       where: { task: taskId },
       orderBy: { createdAt: 'asc' },
+      take: Math.min(100, Math.max(1, limit)),
+      skip: Math.max(0, offset),
     });
   }
 

@@ -50,6 +50,18 @@ export class UsersService {
     });
   }
 
+  async findPaginated(limit: number, offset: number): Promise<User[]> {
+    return this.prisma.user.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(100, Math.max(1, limit)),
+      skip: Math.max(0, offset),
+    });
+  }
+
+  async countAll(): Promise<number> {
+    return this.prisma.user.count();
+  }
+
   async findOneById(id: string): Promise<User | null> {
     return this.prisma.user.findUnique({
       where: { id },

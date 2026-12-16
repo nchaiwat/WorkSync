@@ -4,10 +4,17 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
-  env: {
-    DIRECTUS_URL: process.env.DIRECTUS_URL || 'http://localhost:4000',
-    TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN || '',
-    TELEGRAM_CHAT_ID: process.env.TELEGRAM_CHAT_ID || '',
+  async headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+    ];
   },
   async rewrites() {
     const backendUrl = process.env.NEXT_PUBLIC_API_URL || 'http://worksync-api:4000';
@@ -23,6 +30,18 @@ const nextConfig = {
       {
         source: '/items/:path*',
         destination: `${backendUrl}/items/:path*`,
+      },
+      {
+        source: '/api/items/:path*',
+        destination: `${backendUrl}/items/:path*`,
+      },
+      {
+        source: '/notifications/:path*',
+        destination: `${backendUrl}/notifications/:path*`,
+      },
+      {
+        source: '/api/notifications/:path*',
+        destination: `${backendUrl}/notifications/:path*`,
       },
       {
         source: '/uploads/:path*',
@@ -70,7 +89,6 @@ const nextConfig = {
       },
     ];
   },
-
 };
 
 module.exports = nextConfig;

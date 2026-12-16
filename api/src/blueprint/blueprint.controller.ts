@@ -10,6 +10,7 @@ import { BlueprintService } from './blueprint.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TransactionLogsService } from '../transaction-logs/transaction-logs.service';
 import { extractClientIp } from '../common/ip.util';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import { Role } from '@prisma/client';
 import * as express from 'express';
 
@@ -54,6 +55,8 @@ export class BlueprintController {
     return result;
   }
 
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 10, windowSec: 60, scope: 'user', actionName: 'BLUEPRINT_EXPORT_RATE_LIMITED' })
   @Get('export')
   async exportBlueprint(@Req() req: express.Request, @Res() res: express.Response) {
     const user = this.assertAdminOrAuditor(req);

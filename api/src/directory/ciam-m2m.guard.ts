@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { SettingsService } from '../settings/settings.service';
 import { extractCiamOriginIp } from '../common/ip.util';
+import { constantTimeEqual } from '../common/safe-fetch.util';
 import * as express from 'express';
 
 @Injectable()
@@ -21,11 +22,11 @@ export class CiamM2mGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<express.Request>();
 
-    // 1. Verify X-Management-API-Key
+    // 1. Verify X-Management-API-Key (constant-time comparison - OWASP API2)
     const apiKey = (req.headers['x-management-api-key'] as string) || '';
     const expectedKey = await this.settingsService.getM2mKey();
 
-    if (!apiKey || apiKey !== expectedKey) {
+    if (!apiKey || !expectedKey || !constantTimeEqual(apiKey, expectedKey)) {
       this.logger.warn(`Rejected M2M request: invalid or missing X-Management-API-Key from IP ${req.ip}`);
       throw new UnauthorizedException({
         status: 'FAILED',

@@ -17,7 +17,7 @@ erDiagram
         string id PK
         string username UK
         string email UK
-        enum role
+        enum role "ADMIN | AUDITOR | USER"
         string status
         boolean isAdAuth
         datetime passwordChangedAt
@@ -86,22 +86,39 @@ erDiagram
 
 ---
 
-## 3. API Endpoints & RBAC Matrix
+## 3. Complete API Inventory & RBAC Matrix (OWASP API9:2023)
 
-| หมวด | Method & Path | สิทธิ์ (RBAC / Guard) | หน้าที่การทำงาน |
-| :--- | :--- | :--- | :--- |
-| **Auth / Bot Defense** | `GET /api/v1/auth/login-challenge` | Public | ออก Server-Signed HMAC Challenge (`no-store`) |
-| **Auth / Bot Defense** | `POST /auth/login`, `POST /auth/login-pin`, `POST /auth/refresh` | Public + BotDefense / RateLimit | ยืนยันตัวตน Local/AD/PIN และ Refresh Token พร้อมเช็ก Idle Timeout |
-| **Auth / Session** | `POST /auth/session/ping`, `POST /auth/logout` | JWT / Public | ขยายเวลา Sliding Session และทำลาย Session พร้อมบันทึก `TO-01` |
-| **Auth / Password** | `POST /auth/local/change-password` | JWT (`JwtAuthGuard`) | เปลี่ยนรหัสผ่าน Local พร้อมตรวจความซับซ้อน 6 ข้อ |
-| **SSO (Group B)** | `GET /api/auth/sso/config` | Public | คืนสถานะ SSO, Idle Config และ `framework_version: 2.17.0` |
-| **SSO (Group B)** | `POST /api/auth/sso/authorize-url` | Public | สร้าง PKCE S256 และรองรับ `prompt=login&reason=idle_timeout` |
-| **SSO (Group B)** | `POST /api/auth/sso/callback` | Public + RateLimit | แลก Token, ตรวจ RS256 JWKS, Provision หรือคืน `403` หากถูกระงับ |
-| **SSO (Group B)** | `POST /api/auth/sso/break-glass-toggle` | JWT + `ADMIN` | สลับโหมดฉุกเฉิน Break-Glass + Telegram Alert |
-| **Directory (Group C)** | `GET/POST /api/v1/directory/accounts`, `PATCH .../status` | `CiamM2mGuard` | M2M Inventory (`2.17.0`), Provisioning (AD/Local) และ 1-Click Offboard |
-| **Settings (Group A)** | `GET/PUT /api/settings/ciam-sso`, `POST .../test-connection`, `GET .../logs` | JWT + `ADMIN` | จัดการค่า CIAM, ทดสอบ Discovery/JWKS และดู Audit Logs |
-| **Settings (SMTP)** | `GET/PUT /api/settings/smtp`, `POST /api/settings/smtp/test` | JWT + `ADMIN` | ตั้งค่าและทดสอบส่งอีเมลผ่านฐานข้อมูล |
-| **AI Copilot (Group E)** | `GET /api/ai/status`, `POST /api/ai/chat` | JWT (RBAC Scoped) | ตรวจสถานะ Widget และสนทนา Read-Only |
-| **AI Admin (Group E)** | `GET/PUT /api/settings/ai`, `POST /api/settings/ai/test` | JWT + `ADMIN` | ตั้งค่าและทดสอบ AI Provider |
-| **Blueprint (Group I)** | `GET /api/v1/system/blueprint`, `GET /api/v1/system/blueprint/export` | JWT + `ADMIN` / `AUDITOR` | อ่านและดาวน์โหลดเอกสารพิมพ์เขียวระบบ (User ทั่วไปได้ `403`) |
-| **Tasks & Users** | `/items/tasks/*`, `/items/task_comments/*`, `/users/*`, `/notifications/*` | JWT (`JwtAuthGuard`) | บริหารงาน, คอมเมนต์, SSE Stream, ผู้ใช้งาน และการแจ้งเตือน |
+> **กฎการบังคับสิทธิ์ Global:** บัญชี `AUDITOR` ถูกจำกัดสิทธิ์เป็น **Read-Only 100%** (ถูกปฏิเสธด้วย `403` บนคำขอ `POST`/`PUT`/`PATCH`/`DELETE` ทุกเส้นทาง ยกเว้น `/auth/logout` และ `/auth/session/ping`)
+
+| หมวด | Method & Path | สิทธิ์ขั้นต่ำ / Guard | Rate Limit / Cap | สถานะ | หน้าที่การทำงาน |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| **Health** | `GET /`, `GET /server/health` | Public | — | `ACTIVE` | ตรวจสถานะ API Service |
+| **Auth / Bot Defense** | `GET /api/v1/auth/login-challenge` (alias `/api/auth/login-challenge`, `/auth/login-challenge`) | Public | `no-store` | `ACTIVE` | ออก Server-Signed HMAC Challenge |
+| **Auth / Bot Defense** | `POST /auth/login` (alias `/api/auth/login`) | Public + BotDefense 3 ชั้น | `10 req/min/IP` | `ACTIVE` | ยืนยันตัวตน Local/AD + 90-Day Check + JWT (`auth_provider`) |
+| **Auth / PIN** | `POST /auth/login-pin` | Non-Admin (`USER`/`AUDITOR`) + Device Token | `10 req/min/IP` + Lockout `5/15m` | `ACTIVE` | ยืนยันตัวตนด้วย PIN (ห้าม `ADMIN`) + Audit Log |
+| **Auth / Token** | `POST /auth/refresh` | Valid Refresh Token | `20 req/min/IP` | `ACTIVE` | ต่ออายุ Token พร้อมตรวจ Idle Timeout |
+| **Auth / Session** | `POST /auth/session/ping` | `JwtAuthGuard` | — | `ACTIVE` | ขยายเวลา Sliding Session |
+| **Auth / Session** | `POST /auth/logout` (alias `/api/auth/logout`, `/auth/sso/logout`) | Verified JWT (Optional/IgnoreExp) | — | `ACTIVE` | ทำลาย Session บน Server และบันทึก `TO-01` |
+| **Auth / Password** | `POST /auth/local/change-password` (alias `/auth/change-password`) | `JwtAuthGuard` (Non-Auditor) | — | `ACTIVE` | เปลี่ยนรหัสผ่าน Local ตามเกณฑ์ 6 ข้อ |
+| **Auth / Profile** | `GET /users/me` | `JwtAuthGuard` | — | `ACTIVE` | ดึงโปรไฟล์ผู้ใช้ปัจจุบันและสถานะรหัสผ่าน |
+| **Auth / Logs** | `GET /auth/login-logs` | `ADMIN`, `AUDITOR` | `limit <= 100` | `ACTIVE` | ดูประวัติ Login Logs แบบแบ่งหน้า |
+| **SSO (Group B)** | `GET /api/auth/sso/config` (alias `/auth/sso/config`) | Public | — | `ACTIVE` | คืนสถานะ SSO, Idle Config และ `framework_version: 2.19.0` |
+| **SSO (Group B)** | `POST /api/auth/sso/authorize-url` (alias `/auth/sso/authorize-url`) | Public | `20 req/min/IP` | `ACTIVE` | สร้าง PKCE S256 และรองรับ `prompt=login&reason=idle_timeout` |
+| **SSO (Group B)** | `POST /api/auth/sso/callback` (alias `/auth/sso/callback`) | Public | `10 req/min/IP` | `ACTIVE` | แลก Token (`safeFetch`), ตรวจ RS256 JWKS, Provision หรือ `403` |
+| **SSO (Group B)** | `POST /api/auth/sso/break-glass-toggle` | `ADMIN` | — | `ACTIVE` | สลับโหมดฉุกเฉิน Break-Glass + Telegram Alert |
+| **Directory (Group C)** | `GET /api/v1/directory/accounts` (+ `/v1/...`, `/api/directory/...`) | `CiamM2mGuard` (`timingSafeEqual` + IP + Timestamp) | — | `ACTIVE` | M2M Inventory (`framework_version: 2.19.0`) & Ping |
+| **Directory (Group C)** | `POST /api/v1/directory/accounts`, `PATCH .../accounts/:username/status` | `CiamM2mGuard` | — | `ACTIVE` | Provisioning (AD/Local) & 1-Click Offboarding |
+| **Settings (Group A)** | `GET/PUT /api/settings/ciam-sso`, `POST .../test-connection` | `ADMIN` | SSRF Guard | `ACTIVE` | จัดการค่า CIAM (`validateOutboundUrl`) และทดสอบ Discovery/JWKS (`safeFetch`) |
+| **Settings (Logs)** | `GET /api/settings/ciam-sso/logs` | `ADMIN`, `AUDITOR` | `limit <= 100` | `ACTIVE` | ดู `transaction_logs` (ISO 27001 + Client IP) |
+| **Settings (SMTP)** | `GET/PUT /api/settings/smtp`, `POST /api/settings/smtp/test` | `ADMIN` | Test `5 req/min/user` | `ACTIVE` | ตั้งค่าและทดสอบส่งอีเมล SMTP |
+| **AI Copilot (Group E)** | `GET /api/ai/status`, `POST /api/ai/chat` | `JwtAuthGuard` (RBAC Scoped) | Chat `15 req/min/user` | `ACTIVE` | ตรวจสถานะ Widget และสนทนา Read-Only (`safeFetch` + DLP) |
+| **AI Admin (Group E)** | `GET/PUT /api/settings/ai`, `POST /api/settings/ai/test` | `ADMIN` | SSRF Guard | `ACTIVE` | ตั้งค่า (`validateOutboundUrl`) และทดสอบ AI Provider |
+| **Blueprint (Group I)** | `GET /api/v1/system/blueprint`, `GET /api/v1/system/blueprint/export` | `ADMIN`, `AUDITOR` | Export `10 req/min/user` | `ACTIVE` | อ่านและดาวน์โหลดเอกสารพิมพ์เขียวระบบ (`403` สำหรับ `USER`) |
+| **Users** | `GET /users` | `JwtAuthGuard` | `limit <= 100` | `ACTIVE` | ดึงรายชื่อผู้ใช้แบบแบ่งหน้า |
+| **Users** | `POST /users`, `DELETE /users/:id`, `POST /users/announce` | `ADMIN` | Announce `5 req/min/user` | `ACTIVE` | สร้าง/ลบผู้ใช้ และประกาศ Telegram (HTML Escaped) |
+| **Users** | `PATCH /users/:id`, `POST /users/:id/avatar` | `ADMIN` หรือ Self (Non-Auditor) | Avatar `2MB` | `ACTIVE` | แก้ไขโปรไฟล์ (Allowlist แยก User/Admin; ห้าม `ADMIN` ตั้ง PIN) |
+| **Tasks** | `GET /items/tasks`, `GET /items/tasks/:id`, `GET /items/tasks/stream` | `JwtAuthGuard` | `limit <= 100` | `ACTIVE` | ดึงรายการงานและ Real-Time SSE Stream |
+| **Tasks** | `POST/PATCH/DELETE /items/tasks*`, `POST .../upload` | `JwtAuthGuard` (Non-Auditor + Ownership) | Upload `10MB` + Ext Filter | `ACTIVE` | จัดการภารกิจ, Like/Read, อัปโหลดไฟล์ปลอดภัย |
+| **Comments** | `GET/POST/DELETE /items/task_comments*` | `JwtAuthGuard` (Non-Auditor + Ownership) | `limit <= 100` | `ACTIVE` | อ่าน/เพิ่ม (`req.user` Author)/ลบ (Owner หรือ `ADMIN`) คอมเมนต์ |
+| **Notifications & Telegram** | `GET/PATCH/POST /notifications*`, `POST /admin/telegram/test` | `JwtAuthGuard` / `ADMIN` | Test `5 req/min/user` | `ACTIVE` | จัดการแจ้งเตือน In-App และทดสอบ Telegram |
+| **Legacy Directus Lookup** | `POST /api/auth/lookup-email` (Next.js Route เดิม) | — | — | `DEPRECATED` | ถอดออกจากระบบแล้วใน `v2.19.0` (OWASP API9 Cleanup) |

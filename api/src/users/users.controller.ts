@@ -18,6 +18,8 @@ import {
 import { UsersService } from './users.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
+import { escapeHtml } from '../common/safe-fetch.util';
 import * as express from 'express';
 import { Role } from '@prisma/client';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -32,28 +34,38 @@ export class UsersController {
     private readonly telegramService: TelegramService,
   ) {}
 
+  private parseRole(rawRole: any): Role {
+    const val = String(rawRole || '').trim().toLowerCase();
+    if (val === 'admin' || val === 'administrator' || val === 'f9826f7f-a8b9-4fe0-9d61-3047fbc101f0') {
+      return Role.ADMIN;
+    }
+    if (val === 'auditor') {
+      return Role.AUDITOR;
+    }
+    return Role.USER;
+  }
+
+  private formatRoleDto(role: Role) {
+    if (role === Role.ADMIN) {
+      return { id: 'f9826f7f-a8b9-4fe0-9d61-3047fbc101f0', name: 'Administrator' };
+    }
+    if (role === Role.AUDITOR) {
+      return { id: 'auditor', name: 'Auditor' };
+    }
+    return { id: 'user', name: 'User' };
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get()
-  async findAll(@Query() query: any, @Req() req: express.Request) {
-    // 1. Check if this is a username to email lookup (public, used before login)
-    const usernameFilter = query?.filter?.username?._eq || query['filter[username][_eq]'];
-    if (usernameFilter) {
-      const user = await this.usersService.findOneByUsername(usernameFilter);
-      if (!user) {
-        return { data: [] };
-      }
-      return { data: [{ email: user.email }] };
-    }
+  async findAll(@Query('limit') rawLimit?: string, @Query('offset') rawOffset?: string) {
+    const limit = Math.min(100, Math.max(1, Number(rawLimit) || 100));
+    const offset = Math.max(0, Number(rawOffset) || 0);
 
-    // 2. Otherwise, require authentication
-    // Note: To authenticate dynamically without throwing 401 for lookup, we handle guard manually or use optional jwt guard.
-    // For simplicity, since lookup is done with query.filter, we can just check headers/token here or apply guard.
-    // Let's enforce authentication for general users list.
-    const authHeader = req.headers.authorization;
-    if (!authHeader) {
-      throw new UnauthorizedException('กรุณาเข้าสู่ระบบ');
-    }
+    const [users, total] = await Promise.all([
+      this.usersService.findPaginated(limit, offset),
+      this.usersService.countAll(),
+    ]);
 
-    const users = await this.usersService.findAll();
     const formatted = users.map((u) => ({
       id: u.id,
       email: u.email,
@@ -62,10 +74,7 @@ export class UsersController {
       last_name: u.lastName,
       nickname: u.nickname,
       status: u.status,
-      role: {
-        id: u.role === 'ADMIN' ? 'f9826f7f-a8b9-4fe0-9d61-3047fbc101f0' : 'user',
-        name: u.role === 'ADMIN' ? 'Administrator' : 'User',
-      },
+      role: this.formatRoleDto(u.role),
       department: u.department,
       position: u.position,
       avatar_url: u.avatarUrl,
@@ -74,7 +83,7 @@ export class UsersController {
       last_access: (u as any).lastAccess ? (u as any).lastAccess.toISOString() : null,
       created_at: u.createdAt.toISOString(),
     }));
-    return { data: formatted };
+    return { data: formatted, meta: { total, limit, offset } };
   }
 
   @UseGuards(JwtAuthGuard)
@@ -92,7 +101,7 @@ export class UsersController {
       nickname: body.nickname || null,
       firstName: body.first_name || '',
       lastName: body.last_name || '',
-      role: (body.role === 'admin' || body.role === 'f9826f7f-a8b9-4fe0-9d61-3047fbc101f0') ? Role.ADMIN : Role.USER,
+      role: this.parseRole(body.role),
       department: body.department,
       position: body.position,
       telegramId: body.telegram_id || null,
@@ -118,28 +127,58 @@ export class UsersController {
   @Patch(':id')
   async update(@Param('id') id: string, @Body() body: any, @Req() req: express.Request) {
     const currentUser = req.user as any;
-    if (currentUser.role !== Role.ADMIN && currentUser.id !== id) {
+    const isAdmin = currentUser.role === Role.ADMIN;
+    if (!isAdmin && currentUser.id !== id) {
       throw new ForbiddenException('ไม่มีสิทธิ์แก้ไขข้อมูลผู้ใช้อื่น');
     }
 
+    const targetUser = await this.usersService.findOneById(id);
+    if (!targetUser) {
+      throw new ForbiddenException('ไม่พบผู้ใช้งาน');
+    }
+
+    // Explicit Allowlist (OWASP API3 BOPLA / Anti-Mass Assignment)
     const updates: any = {};
     if (body.email !== undefined) updates.email = body.email || null;
-    if (body.username) updates.username = body.username;
     if (body.password) updates.password = body.password;
     if (body.nickname !== undefined) updates.nickname = body.nickname || null;
-    if (body.first_name) updates.firstName = body.first_name;
-    if (body.last_name) updates.lastName = body.last_name;
-    if (body.department) updates.department = body.department;
-    if (body.position) updates.position = body.position;
-    if (body.status) updates.status = body.status;
+    if (body.first_name !== undefined) updates.firstName = body.first_name;
+    if (body.last_name !== undefined) updates.lastName = body.last_name;
     if (body.telegram_id !== undefined) updates.telegramId = body.telegram_id || null;
-    if (body.pin_code !== undefined) updates.pinCode = body.pin_code || null;
-    if (body.is_ad_auth !== undefined) updates.isAdAuth = body.is_ad_auth === true || body.is_ad_auth === 'true';
-    if (body.email_digest_enabled !== undefined) updates.emailDigestEnabled = body.email_digest_enabled === true || body.email_digest_enabled === 'true';
+    if (body.email_digest_enabled !== undefined) {
+      updates.emailDigestEnabled = body.email_digest_enabled === true || body.email_digest_enabled === 'true';
+    }
     if (body.email_digest_time !== undefined) updates.emailDigestTime = body.email_digest_time || '08:30';
     if (body.email_digest_types !== undefined) updates.emailDigestTypes = body.email_digest_types;
-    if (body.role && currentUser.role === Role.ADMIN) {
-      updates.role = (body.role === 'admin' || body.role === 'f9826f7f-a8b9-4fe0-9d61-3047fbc101f0') ? Role.ADMIN : Role.USER;
+
+    // Privileged fields restricted strictly to ADMIN
+    let effectiveRole: Role = targetUser.role;
+    if (isAdmin) {
+      if (body.username !== undefined && body.username) updates.username = body.username;
+      if (body.department !== undefined) updates.department = body.department;
+      if (body.position !== undefined) updates.position = body.position;
+      if (body.status !== undefined && body.status) updates.status = body.status;
+      if (body.is_ad_auth !== undefined) {
+        updates.isAdAuth = body.is_ad_auth === true || body.is_ad_auth === 'true';
+      }
+      if (body.role !== undefined && body.role !== '') {
+        effectiveRole = this.parseRole(body.role);
+        updates.role = effectiveRole;
+        if (effectiveRole === Role.ADMIN) {
+          updates.pinCode = null;
+        }
+      }
+    }
+
+    // PIN Policy (User Requirement #1): Only ADMIN is forbidden from setting/using PIN
+    if (body.pin_code !== undefined) {
+      const hasPinValue = body.pin_code !== null && String(body.pin_code).trim() !== '';
+      if (hasPinValue && effectiveRole === Role.ADMIN) {
+        throw new ForbiddenException('บัญชีผู้ดูแลระบบ (Admin) ไม่ได้รับอนุญาตให้ตั้งค่า PIN Code');
+      }
+      if (effectiveRole !== Role.ADMIN) {
+        updates.pinCode = hasPinValue ? String(body.pin_code).trim() : null;
+      }
     }
 
     const user = await this.usersService.update(id, updates);
@@ -152,6 +191,7 @@ export class UsersController {
         last_name: user.lastName,
         nickname: user.nickname,
         status: user.status,
+        role: this.formatRoleDto(user.role),
         department: user.department,
         position: user.position,
         telegram_id: user.telegramId,
@@ -238,7 +278,8 @@ export class UsersController {
     return { data: { avatar_url: avatarUrl } };
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @RateLimit({ limit: 5, windowSec: 60, scope: 'user', actionName: 'ANNOUNCE_RATE_LIMITED' })
   @Post('announce')
   async announce(@Body() body: any, @Req() req: express.Request) {
     const currentUser = req.user as any;
@@ -275,7 +316,7 @@ export class UsersController {
         timeZone: 'Asia/Bangkok',
       });
       const header = `🔄 <b>WorkSync</b>  ·  ${dateStr} ${timeStr} น.\n${'─'.repeat(28)}\n`;
-      const formattedMessage = `${header}📢 <b>ประกาศสำคัญ!</b>\n\n${message.trim()}`;
+      const formattedMessage = `${header}📢 <b>ประกาศสำคัญ!</b>\n\n${escapeHtml(message.trim())}`;
       await this.telegramService.broadcastNotification(telegramIds, formattedMessage);
     }
 

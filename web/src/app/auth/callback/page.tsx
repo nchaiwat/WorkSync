@@ -57,7 +57,7 @@ function CallbackContent() {
           document.cookie = `directus_first_name=${encodeURIComponent(result.user.first_name)}; path=/; max-age=604800; SameSite=Lax`;
         }
 
-        // Save auth provider & dynamic CIAM URLs for seamless logout & idle termination
+        // Save auth provider, entry launch origin (v2.19.0) & dynamic CIAM URLs
         const ciamBase = (
           result.ciam_base_url ||
           localStorage.getItem('app_ciam_base_url') ||
@@ -65,12 +65,23 @@ function CallbackContent() {
         )
           .trim()
           .replace(/\/+$/, '');
-        localStorage.setItem('app_auth_provider', 'ciam_sso');
+        const pendingOrigin = sessionStorage.getItem('app_pending_launch_origin');
+        const launchParam = searchParams.get('launch');
+        const launchOrigin =
+          pendingOrigin === 'portal' ||
+          launchParam === 'portal' ||
+          Boolean(state && state.startsWith('ciam_launch_'))
+            ? 'portal'
+            : 'direct';
+
+        localStorage.setItem('app_auth_provider', 'sso');
+        localStorage.setItem('app_launch_origin', launchOrigin);
         localStorage.setItem('app_ciam_base_url', ciamBase);
         localStorage.setItem('app_ciam_portal_url', `${ciamBase}/portal`);
         localStorage.setItem('app_ciam_sso_active', 'true');
 
         // Clean up storage
+        sessionStorage.removeItem('app_pending_launch_origin');
         sessionStorage.removeItem('sso_code_verifier');
         sessionStorage.removeItem('sso_state');
         sessionStorage.removeItem('sso_force_reauth');

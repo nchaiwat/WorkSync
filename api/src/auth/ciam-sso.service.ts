@@ -17,6 +17,7 @@ import { AuthService } from './auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { normalizeIp } from '../common/ip.util';
+import { escapeHtml, safeFetch } from '../common/safe-fetch.util';
 import { Prisma, Role } from '@prisma/client';
 
 export interface AuthorizeUrlResponse {
@@ -98,7 +99,7 @@ export class CiamSsoService {
     // Cache for 10 minutes
     if (!this.jwksCache || now - this.jwksCache.fetchedAt > 600000) {
       const jwksUri = `${baseUrl}/.well-known/jwks.json`;
-      const res = await fetch(jwksUri, { signal: AbortSignal.timeout(4000) });
+      const res = await safeFetch(jwksUri, {}, { timeoutMs: 4000 });
       if (!res.ok) {
         throw new Error(`Failed to fetch JWKS from ${jwksUri} (status ${res.status})`);
       }
@@ -215,12 +216,15 @@ export class CiamSsoService {
       let tokenResponse: any;
       let responseOriginIp: string | null = null;
       try {
-        const res = await fetch(tokenUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify(tokenPayload),
-          signal: AbortSignal.timeout(8000),
-        });
+        const res = await safeFetch(
+          tokenUrl,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify(tokenPayload),
+          },
+          { timeoutMs: 8000 },
+        );
 
         responseOriginIp = res.headers.get('x-ciam-origin-ip');
         const resText = await res.text();
@@ -363,7 +367,7 @@ export class CiamSsoService {
       }
 
       // 4. Issue WorkSync Session Token
-      const tokenData = await this.authService.login(user);
+      const tokenData = await this.authService.login(user, { authProvider: 'sso' });
 
       // 5. Record SSO-01 Login Success
       await this.transactionLogsService.recordLog({
@@ -389,6 +393,7 @@ export class CiamSsoService {
         refresh_token: tokenData.refresh_token,
         expires: tokenData.expires,
         token_type: 'bearer',
+        auth_provider: 'sso',
         ciam_base_url: baseUrl,
         user: this.authService.formatUser(user),
       };
@@ -432,9 +437,9 @@ export class CiamSsoService {
       const emergencyMessage =
         `🚨 <b>[WorkSync Emergency Alert]</b>\n` +
         `สถานะระบบ Break-Glass: <b>${active ? '⚠️ เปิดใช้งาน (ACTIVE)' : '✅ ปิดการใช้งาน (DISABLED)'}</b>\n` +
-        `ดำเนินการโดย: <code>${adminUsername}</code>\n` +
-        `เหตุผล: ${reason || 'Admin Manual Toggle'}\n` +
-        `IP ที่ทำรายการ: <code>${ip}</code>\n` +
+        `ดำเนินการโดย: <code>${escapeHtml(adminUsername)}</code>\n` +
+        `เหตุผล: ${escapeHtml(reason || 'Admin Manual Toggle')}\n` +
+        `IP ที่ทำรายการ: <code>${escapeHtml(ip)}</code>\n` +
         `เวลา: ${new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' })}`;
 
       const adminUsers = await this.prisma.user.findMany({

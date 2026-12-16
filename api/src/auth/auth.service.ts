@@ -1,19 +1,26 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException, ForbiddenException, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
-import { User } from '@prisma/client';
+import { Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 import { SettingsService } from '../settings/settings.service';
 import { TransactionLogsService } from '../transaction-logs/transaction-logs.service';
 import { SessionActivityService } from './session-activity.service';
 import { validatePasswordComplexity, checkPasswordExpiry } from './password-policy';
+import { safeFetch, validateOutboundUrl } from '../common/safe-fetch.util';
+
+const PIN_MAX_FAILED_ATTEMPTS = 5;
+const PIN_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+  private readonly pinFailures = new Map<string, { count: number; lockedUntil?: number }>();
+
   constructor(
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
@@ -58,7 +65,13 @@ export class AuthService {
     }
 
     const appId = this.configService.get<string>('AD_APP_ID') || 'worksync';
-    const secretKey = this.configService.get<string>('AD_SECRET_KEY') || 'EAAD6F0F70CE84DF67037F2D835511927D964493B7BB986C61CF20272D9A87EC';
+    const secretKey = this.configService.get<string>('AD_SECRET_KEY') || '';
+    if (!secretKey) {
+      throw new Error('ยังไม่ได้ตั้งค่า AD_SECRET_KEY ใน Environment ของระบบ');
+    }
+
+    // Validate AD Gateway URL (allow private LAN HTTP, block Cloud Metadata & embedded credentials)
+    validateOutboundUrl(gatewayUrl, { allowHttpPrivate: true });
 
     // Format ISO timestamp shifted by +7 hours to local Bangkok time, structured as YYYY-MM-DDTHH:mm:ssZ
     const tzoffset = 7 * 60 * 60 * 1000;
@@ -74,18 +87,20 @@ export class AuthService {
     };
 
     try {
-      console.log(`[AD Auth Request] Target: ${gatewayUrl}`);
-      console.log(`[AD Auth Request] Payload: ${JSON.stringify({ ...payload, password: '***' })}`);
+      this.logger.log(`[AD Auth Request] Target: ${gatewayUrl} (user: ${username})`);
 
-      const res = await fetch(gatewayUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(10000), // 10 second timeout
-      });
+      const res = await safeFetch(
+        gatewayUrl,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+        { allowHttpPrivate: true, timeoutMs: 10000 },
+      );
 
       const responseText = await res.clone().text().catch(() => '');
-      console.log(`[AD Auth Response] Status: ${res.status}, Body: ${responseText}`);
+      this.logger.log(`[AD Auth Response] Status: ${res.status}`);
 
       if (!res.ok) {
         let message = `AD Gateway returned status ${res.status}`;
@@ -235,10 +250,53 @@ export class AuthService {
     return null;
   }
 
-  async validateUserPin(identifier: string, pin: string, deviceToken: string): Promise<any> {
+  async validateUserPin(
+    identifier: string,
+    pin: string,
+    deviceToken: string,
+    ipAddress: string = '127.0.0.1 (SYSTEM)',
+  ): Promise<any> {
     let user = await this.usersService.findOneByEmail(identifier);
     if (!user) {
       user = await this.usersService.findOneByUsername(identifier);
+    }
+
+    const lockKey = (user?.username || identifier || '').trim().toLowerCase();
+    const now = Date.now();
+    const record = this.pinFailures.get(lockKey);
+
+    // 1. Check account lockout before evaluating PIN
+    if (record?.lockedUntil && record.lockedUntil > now) {
+      const waitMinutes = Math.max(1, Math.ceil((record.lockedUntil - now) / 60000));
+      await this.transactionLogsService.recordLog({
+        category: 'security_pin',
+        action: 'PIN_LOCKED',
+        status: 'warning',
+        ipAddress,
+        message: `ปฏิเสธการเข้าสู่ระบบด้วย PIN: บัญชี '${lockKey}' ถูกล็อกชั่วคราว (รออีก ${waitMinutes} นาที)`,
+        details: { username: lockKey, wait_minutes: waitMinutes, ip: ipAddress },
+        triggeredBy: `user:${lockKey}`,
+      });
+      throw new HttpException(
+        {
+          message: `บัญชีถูกล็อกชั่วคราวเนื่องจากกรอก PIN ผิดเกิน ${PIN_MAX_FAILED_ATTEMPTS} ครั้ง กรุณารอ ${waitMinutes} นาที`,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    // 2. Forbid ADMIN accounts from using PIN authentication (OWASP API2 #4 / Policy)
+    if (user && user.role === Role.ADMIN) {
+      await this.transactionLogsService.recordLog({
+        category: 'security_pin',
+        action: 'PIN_ADMIN_FORBIDDEN',
+        status: 'warning',
+        ipAddress,
+        message: `ปฏิเสธการเข้าสู่ระบบด้วย PIN สำหรับบัญชีผู้ดูแลระบบ '${user.username}'`,
+        details: { username: user.username, role: user.role, ip: ipAddress },
+        triggeredBy: `user:${user.username}`,
+      });
+      throw new ForbiddenException('บัญชีผู้ดูแลระบบ (Admin) ไม่ได้รับอนุญาตให้เข้าสู่ระบบด้วย PIN Code');
     }
 
     if (user && user.status === 'active' && user.pinCode) {
@@ -253,21 +311,80 @@ export class AuthService {
           }
         }
         if (devices.includes(deviceToken)) {
+          this.pinFailures.delete(lockKey);
+          await this.recordLoginLog(user.username, 'LOCAL', ipAddress, 'ACCEPT', 'เข้าสู่ระบบด้วย PIN Code สำเร็จ');
+          await this.transactionLogsService.recordLog({
+            category: 'security_pin',
+            action: 'PIN_LOGIN_SUCCESS',
+            status: 'success',
+            ipAddress,
+            message: `เข้าสู่ระบบด้วย PIN Code สำเร็จ: '${user.username}'`,
+            details: { username: user.username, ip: ipAddress },
+            triggeredBy: `user:${user.username}`,
+          });
           const { password, pinCode, ...result } = user;
           return result;
         }
       }
     }
+
+    // Record failure & lock after 5 consecutive failures
+    const nextCount = (record && (!record.lockedUntil || record.lockedUntil <= now) ? record.count : 0) + 1;
+    const isNowLocked = nextCount >= PIN_MAX_FAILED_ATTEMPTS;
+    this.pinFailures.set(lockKey, {
+      count: nextCount,
+      lockedUntil: isNowLocked ? now + PIN_LOCKOUT_MS : undefined,
+    });
+
+    await this.recordLoginLog(
+      user?.username || identifier,
+      'LOCAL',
+      ipAddress,
+      'REJECT',
+      isNowLocked ? 'กรอก PIN ผิดครบ 5 ครั้ง (ล็อกบัญชีชั่วคราว 15 นาที)' : 'PIN Code หรือเครื่องไม่ถูกต้อง',
+    );
+    await this.transactionLogsService.recordLog({
+      category: 'security_pin',
+      action: isNowLocked ? 'PIN_LOCKED' : 'PIN_LOGIN_FAILED',
+      status: 'warning',
+      ipAddress,
+      message: isNowLocked
+        ? `ล็อกการเข้าสู่ระบบด้วย PIN ชั่วคราว 15 นาทีสำหรับ '${lockKey}' หลังกรอกผิด ${nextCount} ครั้ง`
+        : `เข้าสู่ระบบด้วย PIN ไม่สำเร็จสำหรับ '${lockKey}' (ครั้งที่ ${nextCount}/${PIN_MAX_FAILED_ATTEMPTS})`,
+      details: { username: lockKey, attempts: nextCount, locked: isNowLocked, ip: ipAddress },
+      triggeredBy: `user:${lockKey}`,
+    });
+
+    if (isNowLocked) {
+      throw new HttpException(
+        {
+          message: `กรอก PIN ผิดเกิน ${PIN_MAX_FAILED_ATTEMPTS} ครั้ง บัญชีถูกล็อกชั่วคราว 15 นาที`,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     return null;
   }
 
-  async login(user: any) {
+  async login(
+    user: any,
+    options?: { authProvider?: 'sso' | 'local'; launchOrigin?: 'portal' | 'direct' },
+  ) {
     // Update last access
     await this.usersService.updateLastAccess(user.id);
     const rawTtl = await this.settingsService.getNumber('ciam_session_ttl_minutes', 480);
     const sessionTtlMinutes = Math.min(1440, Math.max(15, Math.round(rawTtl || 480)));
     const sid = crypto.randomUUID();
-    const payload = { email: user.email, sub: user.id, role: user.role, sid };
+    const authProvider = options?.authProvider || 'local';
+    const launchOrigin = options?.launchOrigin || 'direct';
+    const payload = {
+      email: user.email,
+      sub: user.id,
+      role: user.role,
+      sid,
+      auth_provider: authProvider,
+      launch_origin: launchOrigin,
+    };
 
     this.sessionActivityService.startSession(sid, user.id, user.username);
 
@@ -275,6 +392,8 @@ export class AuthService {
       access_token: this.jwtService.sign(payload, { expiresIn: `${sessionTtlMinutes}m` }),
       refresh_token: this.jwtService.sign(payload, { expiresIn: '7d' }),
       expires: sessionTtlMinutes * 60 * 1000,
+      auth_provider: authProvider,
+      launch_origin: launchOrigin,
       user: {
         id: user.id,
         username: user.username,
@@ -396,6 +515,9 @@ export class AuthService {
     if (roleStr === 'ADMIN' || roleStr === 'Administrator') {
       roleName = 'Administrator';
       roleId = 'f9826f7f-a8b9-4fe0-9d61-3047fbc101f0';
+    } else if (roleStr === 'AUDITOR' || roleStr === 'Auditor') {
+      roleName = 'Auditor';
+      roleId = 'auditor';
     }
 
     return {

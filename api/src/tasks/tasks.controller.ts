@@ -124,17 +124,30 @@ export class TasksController {
     const isArchivedQuery = query?.filter?.is_archived?._eq || query['filter[is_archived][_eq]'];
     const isArchived = isArchivedQuery === 'true' || isArchivedQuery === true;
 
-    const tasks = await this.tasksService.findAll({ status, assignee, isArchived, createdBy });
+    const limit = Math.min(100, Math.max(1, Number(query?.limit) || 100));
+    const offset = Math.max(0, Number(query?.offset) || 0);
+
+    const { tasks, total } = await this.tasksService.findAllPaginated({
+      status,
+      assignee,
+      isArchived,
+      createdBy,
+      limit,
+      offset,
+    });
     const formatted = await this.formatTasks(tasks, user.id);
 
     return {
       data: formatted,
       meta: {
-        total: formatted.length,
+        total,
+        limit,
+        offset,
       },
     };
   }
 
+  @UseGuards(JwtAuthGuard)
   @Sse('stream')
   streamEvents(): Observable<any> {
     return this.tasksService.getEventStream().pipe(
@@ -262,20 +275,56 @@ export class TasksController {
           cb(null, dir);
         },
         filename: (req: any, file: any, cb: any) => {
-          const taskId = req.params.id;
+          const taskId = String(req.params.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
           const timestamp = Date.now();
           const ext = path.extname(file.originalname).toLowerCase();
           const baseName = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9]/g, '_');
           cb(null, `task-${taskId}-${timestamp}-${baseName}${ext}`);
         },
       }),
+      fileFilter: (req: any, file: any, cb: any) => {
+        const ext = path.extname(file.originalname || '').toLowerCase();
+        const allowedExts = new Set([
+          '.jpg', '.jpeg', '.png', '.gif', '.webp',
+          '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+          '.txt', '.csv', '.zip',
+        ]);
+        const blockedExts = new Set(['.html', '.htm', '.svg', '.js', '.mjs', '.php', '.sh', '.exe']);
+        if (blockedExts.has(ext) || !allowedExts.has(ext)) {
+          return cb(new ForbiddenException('ไม่รองรับการอัปโหลดไฟล์ประเภทนี้'), false);
+        }
+        cb(null, true);
+      },
       limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
     }),
   )
   async uploadFile(
     @Param('id') id: string,
     @UploadedFile() file: any,
+    @Req() req: express.Request,
   ) {
+    const t = await this.tasksService.findOne(id);
+    const user = req.user as any;
+    const isAdmin = user.role === Role.ADMIN || user.role === 'ADMIN';
+    const isCreator = t.createdBy === user.id;
+    const isInvolved = (() => {
+      const first = user.firstName || user.username || '';
+      const uname = user.username || '';
+      const nick = user.nickname || '';
+      const haystack = `${t.assignee || ''} ${t.manager || ''} ${JSON.stringify(t.collaborators || [])}`;
+      return (
+        (first && haystack.includes(first)) ||
+        (uname && haystack.includes(uname)) ||
+        (nick && haystack.includes(nick))
+      );
+    })();
+    if (!isAdmin && !isCreator && !isInvolved) {
+      if (file?.path && fs.existsSync(file.path)) {
+        try { fs.unlinkSync(file.path); } catch {}
+      }
+      throw new ForbiddenException('ไม่มีสิทธิ์อัปโหลดไฟล์ในงานนี้');
+    }
+
     if (!file) {
       throw new Error('กรุณาเลือกไฟล์');
     }

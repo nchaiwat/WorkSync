@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
 import { SettingsService } from '../settings/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { escapeHtml } from '../common/safe-fetch.util';
 
 const STATUS_LABELS: Record<string, string> = {
   todo: 'To Do (รอดำเนินการ)',
@@ -199,7 +200,7 @@ export class EmailService implements OnModuleInit {
 
             <!-- Body -->
             <div style="padding: 24px;">
-              <p style="font-size: 15px; color: #1e293b; margin-top: 0;">สวัสดีคุณ <b>${userDisplayName}</b>,</p>
+              <p style="font-size: 15px; color: #1e293b; margin-top: 0;">สวัสดีคุณ <b>${escapeHtml(userDisplayName)}</b>,</p>
               <p style="font-size: 13px; color: #64748b; line-height: 1.5;">นี่คือรายงานสรุปภารกิจและการดำเนินงานของคุณในระบบ WorkSync ประจำวันนี้ครับ</p>
 
               <!-- Stats Cards -->
@@ -232,7 +233,7 @@ export class EmailService implements OnModuleInit {
                 return `
                   <div style="padding: 10px 12px; border-radius: 10px; margin-bottom: 8px; background: #f8fafc; border: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
                     <div style="font-size: 13px; font-weight: 600; color: #1e293b;">
-                      ${t.title}
+                      ${escapeHtml(t.title)}
                       ${isOverdue ? '<span style="color: #dc2626; font-size: 10px; font-weight: bold; margin-left: 6px; background: #fee2e2; padding: 2px 6px; border-radius: 4px;">เกินกำหนด</span>' : ''}
                     </div>
                     <div style="font-size: 11px; color: #64748b; text-align: right;">

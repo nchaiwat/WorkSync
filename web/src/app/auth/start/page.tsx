@@ -13,12 +13,18 @@ export default function SsoStartPage() {
       try {
         const redirectUri = window.location.origin + '/auth/callback';
         const search = new URLSearchParams(window.location.search);
+        const launch = search.get('launch');
         const reason = search.get('reason') || undefined;
         const prompt = search.get('prompt') || undefined;
         const forceReauth =
           reason === 'idle_timeout' ||
           prompt === 'login' ||
           sessionStorage.getItem('sso_force_reauth') === '1';
+
+        sessionStorage.setItem(
+          'app_pending_launch_origin',
+          launch === 'portal' ? 'portal' : 'direct',
+        );
 
         const data = await getSsoAuthorizeUrl(
           redirectUri,

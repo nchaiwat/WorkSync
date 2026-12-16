@@ -14,6 +14,7 @@ import { EmailModule } from './email/email.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AiModule } from './ai/ai.module';
 import { BlueprintModule } from './blueprint/blueprint.module';
+import { RateLimitModule } from './common/rate-limit.module';
 
 import { AppController } from './app.controller';
 
@@ -23,6 +24,7 @@ import { AppController } from './app.controller';
       isGlobal: true,
     }),
     PrismaModule,
+    RateLimitModule,
     TelegramModule,
     AuthModule,
     UsersModule,

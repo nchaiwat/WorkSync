@@ -1,4 +1,4 @@
-export const CIAM_FRAMEWORK_VERSION = '2.17.0';
+export const CIAM_FRAMEWORK_VERSION = '2.19.0';
 export const SYSTEM_IP_FALLBACK = '127.0.0.1 (SYSTEM)';
 
 /**
