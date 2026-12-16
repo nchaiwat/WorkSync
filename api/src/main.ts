@@ -38,7 +38,8 @@ async function bootstrap() {
       res.setHeader('Content-Disposition', 'attachment');
     }
     next();
-  }, express.static(uploadDir));
+  });
+  app.use('/uploads', express.static(uploadDir));
 
   // Strict CORS Allowlist (OWASP API8:2023 - never wildcard with credentials)
   const envOrigins = (process.env.CORS_ORIGINS || '')
