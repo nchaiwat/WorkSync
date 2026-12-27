@@ -1,7 +1,7 @@
 # WorkSync — Handover & Continuation Guide (HANDOFF.md)
 **อัปเดตล่าสุด:** 27 ธันวาคม 2026  
 **สถานะโปรเจกต์:** Production Ready / Central IAM Enterprise Integration Specification v2.20.0 Full Compliance  
-**Git Branch:** `main` (Synced with `origin/main` — Base Commit `fc8467b`)
+**Git Branch:** `main` (Synced with `origin/main` — Base Commit `e65545a`)
 
 ---
 
@@ -9,7 +9,7 @@
 
 **WorkSync** คือระบบบริหารจัดการภารกิจและติดตามงาน (Task Tracking & Enterprise Collaboration Platform) แบบ Real-time ที่พัฒนาขึ้นเพื่อตอบโจทย์การทำงานในองค์กร Window Asia รองรับการใช้งานเต็มรูปแบบทั้งบน **Desktop Web** และ **Mobile PWA (Progressive Web App)** 
 
-ระบบเชื่อมต่อกับระบบยืนยันตัวตนกลาง **Window Asia Central IAM (Mode A: Cloud Two-Way)** อย่างสมบูรณ์แบบตามข้อกำหนดมาตรฐานกลาง **v2.19.0** ผ่าน OAuth 2.0 (PKCE S256) และ RS256 JWKS มีระบบกู้คืนฉุกเฉิน (Break-Glass Mode), ระบบป้องกันบอท 3 ชั้นพร้อม Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`), ระบบหมุนเวียนรหัสผ่านท้องถิ่น 90 วัน, ระบบจัดการเซสชันและออกจากระบบตามต้นทาง (**Entry-Origin-Aware Logout & Strict Local Logout Isolation** + Dual-Timer Idle Timeout + `prompt=login`), มาตรการความปลอดภัย **OWASP API Security Top 10 (2023)** ครบทั้ง 10 ข้อ, เอกสารพิมพ์เขียวระบบในแอป (**System Blueprint Docs-as-Code**), การบังคับบันทึก **Client IP Address** ใน `transaction_logs` ทุกเหตุการณ์, ผู้ช่วยอัจฉริยะ **WorkSync Copilot (In-App AI)** แบบ Multi-Provider และระบบสรุปงานประจำวันผ่านอีเมล (Daily Email Digest)
+ระบบเชื่อมต่อกับระบบยืนยันตัวตนกลาง **Window Asia Central IAM (Mode A: Cloud Two-Way)** อย่างสมบูรณ์แบบตามข้อกำหนดมาตรฐานกลาง **v2.20.0** ผ่าน OAuth 2.0 (PKCE S256) และ RS256 JWKS มีระบบกู้คืนฉุกเฉิน (Break-Glass Mode), ระบบป้องกันบอท 3 ชั้นพร้อม Server-Signed HMAC Challenge (`GET /api/v1/auth/login-challenge`), ระบบหมุนเวียนรหัสผ่านท้องถิ่น 90 วัน, ระบบจัดการเซสชันและออกจากระบบตามต้นทาง (**Entry-Origin-Aware Logout & Strict Local Logout Isolation** + Dual-Timer Idle Timeout + `prompt=login`), มาตรการความปลอดภัย **OWASP API Security Top 10 (2023)** ครบทั้ง 10 ข้อ, **Strict Admin-Only Settings & `AUDITOR` Read-Only Isolation** (`/audit-logs`), **Windows-Aligned Numeric Event IDs** (`4624`–`5603`) พร้อม **Severity**, การส่ง Audit Logs แบบ Non-blocking Micro-Batch ไปยัง Central IAM (`POST /api/v1/logs/ingest` + Circuit Breaker), **Expandable Audit Log Explorer & Multi-Format Export** (`CSV`, `JSON ECS 8.11`, `CEF`), เอกสารพิมพ์เขียวระบบในแอป (**System Blueprint Docs-as-Code**), การบังคับบันทึก **Client IP Address** ใน `transaction_logs` ทุกเหตุการณ์, ผู้ช่วยอัจฉริยะ **WorkSync Copilot (In-App AI)** แบบ Multi-Provider และระบบสรุปงานประจำวันผ่านอีเมล (Daily Email Digest)
 
 ### 🛠️ เทคโนโลยีหลักในระบบ (Tech Stack)
 - **Backend API:** NestJS 10/11 (TypeScript), Prisma ORM v5.22.0
@@ -19,7 +19,7 @@
 - **Email Engine:** Nodemailer + SMTP Config (Zero `.env` Dynamic Settings ผ่านฐานข้อมูล)
 - **Audio & Visual FX:** Web Audio API Sound Synthesizer + HTML5 Canvas Confetti (Zero External Audio Assets)
 - **Authentication & Security:**
-  - Window Asia Central IAM (OIDC / OAuth 2.0 PKCE + RS256 JWKS, Framework Handshake `2.19.0`)
+  - Window Asia Central IAM (OIDC / OAuth 2.0 PKCE + RS256 JWKS, Framework Handshake `2.20.0`)
   - รองรับทั้ง **SP-Initiated SSO** และ **IdP-Initiated Portal Launch** (RFC 9700 Compliant Bounce via `/auth/start`) พร้อมบังคับ `prompt=login&reason=idle_timeout` หลังเซสชันหมดอายุ
   - Dual-Timer Session Security + Coordinated SSO Logout (Hard Limit `ciam_session_ttl_minutes` + Sliding Idle Timeout `ciam_idle_timeout_minutes` + Warning Countdown `ciam_idle_warning_seconds` + เคลียร์ Session กลางที่ `${ciam_base_url}/api/v1/oauth/logout`)
   - Local Database Credentials (JWT) พร้อม 90-Day Forced Password Rotation & Global Guard
@@ -27,7 +27,8 @@
   - System Blueprint Docs-as-Code (`docs/blueprint/*.md` + Admin API `GET /api/v1/system/blueprint` & `/export` + Mermaid Viewer)
   - Active Directory Gateway (Fallback สำหรับ Break-Glass Mode)
   - 6-Digit PIN Code สำหรับ Quick Authentication บน Mobile (เฉพาะ Non-Admin + Account Lockout 5 ครั้ง / 15 นาที + Audit IP)
-  - Mandatory Audit Trail Client IP Logging (`transaction_logs.ip_address`)
+  - Mandatory Audit Trail Client IP Logging (`transaction_logs.ip_address`), Windows-Aligned Event IDs (`4624`–`5603`) & Centralized Non-blocking CIAM Log Ingestion (`POST /api/v1/logs/ingest`)
+  - Strict Admin-Only Settings Visibility & `AUDITOR` Read-Only Isolation (`/audit-logs` + Expandable Drawer + `CSV` / `JSON ECS 8.11` / `CEF` Export)
 - **AI Engine:** WorkSync Copilot Module (Strict Read-Only 100%, Zero-Training Headers + `store: false`, Multi-Provider: `google`, `openai`, `anthropic`, `ollama`, `custom` + Local Rule-based Intelligence Fallback)
 - **Notifications:** In-App Notification Center, `@Mention` System, Telegram Bot API
 - **Infrastructure:** Docker & Docker Compose, Traefik Reverse Proxy (บน Hostinger VPS)
@@ -67,8 +68,8 @@
 
 ## 🚀 3. ฟังก์ชันและมาตรฐานที่ได้พัฒนาเสร็จสมบูรณ์ (Implemented Features)
 
-### 1. 🔐 Central IAM v2.19.0 (Mode A: Cloud Two-Way) & Directory Governance
-- **Framework Version Handshake (`2.19.0`):** ส่ง `"framework_version": "2.19.0"` และ Header `X-CIAM-Framework-Version: 2.19.0` ใน `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts`
+### 1. 🔐 Central IAM v2.20.0 (Mode A: Cloud Two-Way) & Directory Governance
+- **Framework Version Handshake (`2.20.0`):** ส่ง `"framework_version": "2.20.0"` และ Header `X-CIAM-Framework-Version: 2.20.0` ใน `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts`
 - **OIDC PKCE S256 & RS256 JWKS:** แลกเปลี่ยน Token และตรวจสอบลายเซ็น ID Token จาก Public Keys ของ Central IAM (`https://ciam.windowasia.com/.well-known/jwks.json`) แบบ Dynamic Caching พร้อมบังคับตรวจสอบ `iss` และ `aud` อย่างเข้มงวด และคืน `403 Forbidden` ทันทีสำหรับบัญชีที่ถูกระงับสิทธิ์ (SSO Callback Inactive Guard)
 - **Callback Break-Glass & Origin IP Guard:** บล็อก Callback ด้วย HTTP `503` หากปิด SSO หรือเปิด Break-Glass Mode, แยกบันทึก `ciam_origin_ip` (จาก Claims / Header `X-CIAM-Origin-IP`) คู่กับ `browser_ip` และ `client_ip`
 - **Username & Claims Mapping + Case-Insensitive Resolution:** ให้ความสำคัญกับ `preferred_username` ก่อน `sub` และค้นหาบัญชีด้วย `mode: Prisma.QueryMode.insensitive` ทั้ง Username และ Email
@@ -103,7 +104,7 @@
 - **Production Hardening & Cleanup (API8/API9):** Strict CORS Allowlist (`CORS_ORIGINS`), Security Headers (Backend + Next.js + Traefik), Safe HTTP 500 Filter, No Body/Secret Logging, ลบ Dead Route `/api/auth/lookup-email` และไม่ส่ง Secret Env ลง Next.js Client Bundle
 
 ### 6. 🤖 WorkSync Copilot (In-App AI Assistant) (หมวด E)
-- วิดเจ็ต AI Floating Button มุมขวาล่าง (`WorkSyncCopilotWidget`) ตรวจสอบสถานะผ่าน `GET /api/ai/status` และซ่อน Widget 100% เมื่อปิด `ai_copilot_enabled` (ผ่าน Next.js Rewrite `/api/ai/:path*`)
+- วิดเจ็ต AI Floating Button มุมขวาล่าง (`WorkSyncCopilotWidget`) ตรวจสอบสถานะผ่าน `GET /api/ai/status` (คืนเฉพาะ `{ enabled }` ตามหลัก Data Minimization) และซ่อน Widget 100% เมื่อปิด `ai_copilot_enabled` (ผ่าน Next.js Rewrite `/api/ai/:path*`)
 - ทำงานภายใต้นโยบาย **Strict Read-Only 100%** และ RBAC Scoped Parity (ห้ามเพิ่ม/แก้ไข/ลบข้อมูล)
 - Privacy Guard: ส่ง Headers ห้ามเก็บและห้ามนำไปเทรน (`X-No-Model-Training: true`, `X-Data-Retention: none`, `X-OpenAI-Data-Usage-Opt-Out: true`, `Cache-Control: no-store...`, `"store": false`) พร้อม DLP Scrubber (`sanitizeContextForPrivacy`)
 - รองรับ Multi-Provider จริง (`google`, `openai`, `anthropic`, `ollama`, `custom`) พร้อมโหมด **Local Rule-Based Intelligence** Fallback
@@ -132,6 +133,12 @@
 - **Admin-Only Blueprint API & Viewer:** `GET /api/v1/system/blueprint` และ `GET /api/v1/system/blueprint/export` (RBAC เฉพาะ Admin/Auditor พร้อม Audit Log) และแท็บ **System Blueprint (Admin)** ใน `/admin/settings` รองรับค้นหา, Mermaid SVG, Export `.md`, และพิมพ์/Save PDF
 - **AI Rule ("No Doc, No Done"):** กำหนดใน `AGENTS.md` และ `.agents/AGENTS.md` ให้ AI อ่านและอัปเดต `docs/blueprint/*.md` ทุกครั้งที่แก้ไขโค้ด
 
+### 11. 🛡️ Admin-Only Settings, Windows Event IDs, Centralized Log Ingestion & Expandable Audit Explorer (หมวด K — v2.20.0)
+- **Strict Admin-Only Settings & `AUDITOR` Read-Only Isolation (ข้อ 17.1):** API ตั้งค่าทั้งหมดจำกัดเฉพาะ `Role.ADMIN` (`403` สำหรับ `AUDITOR`/`USER`), หน้า `/audit-logs` และ `/admin/login-logs` เปิดให้ `AUDITOR` เข้าดูแบบ Read-Only คู่กับ System Blueprint โดยไม่เรียก `/api/settings/*` และซ่อนเมนู Settings / Users / Announce จาก `AUDITOR` 100% พร้อมลดข้อมูลใน `GET /api/ai/status` เหลือเฉพาะ `{ enabled }`
+- **Windows-Aligned Event ID Taxonomy & Secret Redaction (ข้อ 17.2):** `api/src/common/event-taxonomy.util.ts` แมปเหตุการณ์เป็นรหัสตัวเลขมาตรฐาน (`4624`, `4625`, `4634`, `4647`, `4648`, `4719`, `4720`–`4740`, `5105`, `5501`–`5502`, `5601`–`5603`) พร้อมระดับ `severity` (`INFO` / `LOW` / `MEDIUM` / `HIGH` / `CRITICAL`) และ `redactSecretsForLog()` ปิดบัง `password`/`token`/`secret`/`api_key`/`cookie`/`m2m_key` ก่อนบันทึกและส่งออก
+- **Centralized Non-Blocking Spoke-to-CIAM Log Shipper (ข้อ 17.3–17.4):** `CiamLogShipperService` ส่ง Log แบบ Fire-and-Forget (Micro-Batch `2.5s` / `50` items, สูงสุด `100`/request, Queue cap `500`, Circuit Breaker 5 fail → พัก `60s`, `safeFetch` `timeoutMs: 2500` & `redirect: 'manual'`, Idempotent `external_event_id: worksync-tx-<id>`) ไปยัง `POST {ciam_base_url}/api/v1/logs/ingest` และควบคุมเปิด/ปิดได้ทันทีแบบ Zero-Restart ผ่าน `ciam_log_shipping_enabled` & `ciam_app_code`
+- **Audit Logs API, Multi-Format Export & Expandable Explorer (ข้อ 17.5):** `GET /api/v1/audit-logs`, `GET /api/v1/audit-logs/export?format=csv|json|cef` (`UTF-8 CSV`, `ECS 8.11 JSON`, `CEF` พร้อม Rate Limit `10 req/min/user` และ Audit Log `5602`), และ UI `AuditLogExplorer.tsx` แบบ Expandable Drawer + Multi-Filter (`event_id`, `category`, `severity`, `status`, `date_from`, `date_to`, `search`) ทั้งใน `/audit-logs` และ `/admin/settings`
+
 ---
 
 ## 🗄️ 4. โครงสร้างฐานข้อมูล (Database Schema)
@@ -148,12 +155,13 @@
 - **`tasks`**: ภารกิจหลัก, สถานะ (todo, in_progress, review, done), ความคืบหน้า, ผู้รับผิดชอบ, กำหนดส่ง, Checklist (`subtasks`), ความคิดเห็น
 - **`notifications`**: การแจ้งเตือน In-App และ Mention (`@username`)
 - **`system_settings`**: จัดเก็บ Dynamic Config:
-  - Central IAM (`central_iam`): `ciam_base_url`, `ciam_client_id`, `ciam_client_secret`, `ciam_sso_enabled`, `ciam_break_glass_active`, `ciam_ad_gateway_url`, `ciam_m2m_key`, `ciam_auto_provision_group`, `ciam_session_ttl_minutes`, `ciam_idle_timeout_minutes`, `ciam_idle_warning_seconds`
+  - Central IAM (`central_iam`): `ciam_base_url`, `ciam_client_id`, `ciam_client_secret`, `ciam_sso_enabled`, `ciam_break_glass_active`, `ciam_ad_gateway_url`, `ciam_m2m_key`, `ciam_app_code`, `ciam_log_shipping_enabled`, `ciam_auto_provision_group`, `ciam_session_ttl_minutes`, `ciam_idle_timeout_minutes`, `ciam_idle_warning_seconds`
   - In-App AI Copilot (`ai_copilot`): `ai_copilot_enabled`, `ai_provider`, `ai_model`, `ai_api_key`, `ai_base_url`, `ai_system_prompt`, `ai_allow_mcp_tools`
   - SMTP Email (`email`): `smtp_host`, `smtp_port`, `smtp_sender_email`, `smtp_password`
 - **`transaction_logs`**: บันทึก Audit Log ความปลอดภัยระดับองค์กร (ISO 27001)
   - มีคอลัมน์บังคับ `ipAddress` (`ip_address VARCHAR(50) NOT NULL DEFAULT '127.0.0.1 (SYSTEM)'`) + Index `idx_trans_logs_ip`
-  - รองรับ Event Codes: `SSO-01`..`SSO-04`, `BG-01`..`BG-02`, `CFG-01`, `TO-01` (`session_idle_timeout`), `security_bot` (`IP_RATE_LIMITED`, `BOT_HONEYPOT_DETECTED`, `BOT_TIMING_VIOLATION`), `security_password`, `system_blueprint` (`VIEW_SYSTEM_BLUEPRINT`, `EXPORT_SYSTEM_BLUEPRINT`)
+  - มีคอลัมน์ `eventId` (`event_id INT`, Nullable) + Index `idx_trans_logs_event_id` และ `severity` (`severity VARCHAR(20) NOT NULL DEFAULT 'INFO'`) + Index `idx_trans_logs_severity`
+  - รองรับ Windows-Aligned Event IDs (`4624`–`4740`, `5105`, `5501`–`5502`, `5601`–`5603`) และ Event Codes: `SSO-01`..`SSO-04`, `BG-01`..`BG-02`, `CFG-01`, `TO-01` (`session_idle_timeout`), `security_bot` (`IP_RATE_LIMITED`, `BOT_HONEYPOT_DETECTED`, `BOT_TIMING_VIOLATION`), `security_password`, `identity`, `system_alert`, `audit_logs`, `system_blueprint` (`VIEW_SYSTEM_BLUEPRINT`, `EXPORT_SYSTEM_BLUEPRINT`)
 
 ---
 
@@ -178,7 +186,8 @@ WorkSync/
 │   └── src/
 │       ├── main.ts                        # Bootstrap, 2MB Body Cap, Strict CORS, Security Headers, No Body Log, AllExceptionsFilter
 │       ├── common/
-│       │   ├── ip.util.ts                 # CIAM_FRAMEWORK_VERSION ('2.19.0') & IP Extraction Utilities (CF-Connecting-IP -> XFF)
+│       │   ├── ip.util.ts                 # CIAM_FRAMEWORK_VERSION ('2.20.0') & IP Extraction Utilities (CF-Connecting-IP -> XFF)
+│       │   ├── event-taxonomy.util.ts     # Windows-Aligned Event IDs (4624-5603), Severity, Secret Redaction & CEF Mapping
 │       │   ├── safe-fetch.util.ts         # SSRF Guard (validateOutboundUrl, safeFetch redirect:manual), escapeHtml, constantTimeEqual
 │       │   ├── rate-limit.guard.ts        # Sliding-Window Rate Limiter กลาง (@RateLimit scope ip/user)
 │       │   ├── rate-limit.module.ts       # Global RateLimitModule
@@ -191,7 +200,7 @@ WorkSync/
 │       │   ├── auth.controller.ts         # login-challenge, login, login-pin (Lockout/No-Admin), refresh, change-password, ping, logout (verify JWT)
 │       │   ├── auth.service.ts            # formatUser (ADMIN/AUDITOR/USER), auth_provider JWT, AD/Local/PIN auth, password rotation
 │       │   ├── bot-defense.service.ts     # 3-Layer Bot Defense + Server-Signed HMAC Timing Challenge
-│       │   ├── ciam-sso.controller.ts     # SSO endpoints: config (+2.19.0), authorize-url (+RateLimit), callback, break-glass
+│       │   ├── ciam-sso.controller.ts     # SSO endpoints: config (+2.20.0), authorize-url (+RateLimit), callback, break-glass
 │       │   ├── ciam-sso.service.ts        # PKCE, prompt=login, safeFetch JWKS/Token, 403 Inactive Guard, Dynamic ciam_base_url
 │       │   ├── jwt-auth.guard.ts          # JWT Guard + Global AUDITOR Read-Only Enforcement
 │       │   ├── jwt.strategy.ts            # JWT validation + Server-side Idle Timeout enforcement (TO-01)
@@ -207,14 +216,16 @@ WorkSync/
 │       │   ├── ciam-m2m.guard.ts          # constantTimeEqual M2M Key + Origin IP Whitelist + X-Request-Timestamp Replay Guard
 │       │   ├── directory.controller.ts    # /api/v1/directory & /api/directory fallback
 │       │   ├── directory.module.ts
-│       │   └── directory.service.ts       # Inventory (+2.19.0), Local password provisioning, Offboarding
+│       │   └── directory.service.ts       # Inventory (+2.20.0), Local password provisioning, Offboarding
 │       ├── email/                         # ระบบส่งอีเมล SMTP และ Daily Email Digest (escapeHtml)
 │       ├── notifications/                 # In-App Notification Center & Mention Engine
 │       ├── settings/                      # Dynamic System Settings (SSRF Guard + RateLimit SMTP Test + AUDITOR logs)
 │       ├── tasks/                         # Task CRUD, Upload Filter + Ownership, Protected SSE Stream, Pagination <= 100
 │       ├── transaction-logs/
-│       │   ├── transaction-logs.module.ts # @Global() Module (จำเป็นสำหรับ RateLimitGuard ทั่วแอป)
-│       │   └── transaction-logs.service.ts# Audit Trail Service พร้อมบังคับบันทึก ip_address เสมอ & Limit <= 100
+│       │   ├── transaction-logs.module.ts     # @Global() Module (จำเป็นสำหรับ RateLimitGuard & Audit ทั่วแอป)
+│       │   ├── transaction-logs.service.ts    # Audit Trail Service, Event ID/Severity, Redaction, Multi-Filter & CSV/ECS/CEF Export
+│       │   ├── transaction-logs.controller.ts # GET /api/v1/audit-logs & /export (Admin/Auditor-Only + RateLimit + 5602 Log)
+│       │   └── ciam-log-shipper.service.ts    # Non-blocking Micro-Batch Log Shipper -> /api/v1/logs/ingest (+Circuit Breaker)
 │       └── users/                         # User Profile (Allowlist + ห้าม Admin ตั้ง PIN), Pagination <= 100, RateLimit Announce
 ├── web/
 │   ├── next.config.js                     # Rewrites (worksync-api:4000, /api/items/*, /api/notifications/*, /api/ai/*, /api/system/*) + Security Headers
@@ -223,14 +234,17 @@ WorkSync/
 │   │   └── sw.js                          # Service Worker
 │   └── src/
 │       ├── app/
-│       │   ├── admin/settings/page.tsx    # Admin Settings (CIAM + Idle, AI, SMTP, Audit Logs + แท็บ System Blueprint)
+│       │   ├── admin/login-logs/page.tsx  # ประวัติการเข้าใช้งาน (ADMIN & AUDITOR Read-Only; ซ่อนเมนู Settings จาก AUDITOR)
+│       │   ├── admin/settings/page.tsx    # Admin Settings เท่านั้น (CIAM + Log Shipping + Idle, AI, SMTP, Audit Explorer & Blueprint)
 │       │   ├── admin/users/page.tsx       # Admin User Management (รองรับกำหนด Role USER / AUDITOR / ADMIN)
+│       │   ├── audit-logs/page.tsx        # Security Audit Log Explorer & Blueprint แยกเฉพาะ (ADMIN & AUDITOR Read-Only)
 │       │   ├── auth/callback/page.tsx     # SSO Callback Page (บันทึก app_auth_provider='sso' & app_launch_origin)
 │       │   ├── auth/start/page.tsx        # RFC 9700 Seamless SSO Bounce Endpoint (อ่าน ?launch=portal & prompt=login)
 │       │   ├── login/page.tsx             # Responsive Login UI + HMAC Challenge + Local/PIN origin tracking
 │       │   ├── layout.tsx                 # Root Layout + SessionSecurityGuard + WorkSyncCopilotWidget
-│       │   └── page.tsx                   # หน้าหลัก Dashboard, Live Sync SSE, Profile (ซ่อน PIN Setup จาก Admin)
+│       │   └── page.tsx                   # หน้าหลัก Dashboard, Live Sync SSE, Profile (ซ่อน PIN จาก Admin, ลิงก์ /audit-logs ให้ Auditor)
 │       ├── components/
+│       │   ├── AuditLogExplorer.tsx           # Expandable Drawer Audit Table, Multi-Filter & CSV/ECS/CEF Export
 │       │   ├── ForcedPasswordChangeModal.tsx  # Modal บังคับเปลี่ยนรหัสผ่านเมื่อครบ 90 วัน
 │       │   ├── SessionSecurityGuard.tsx       # Idle Timeout Hook + Warning Modal + Coordinated SSO Logout
 │       │   ├── SystemBlueprintViewer.tsx      # Markdown + Mermaid Renderer, Search, Export .md & Print PDF
@@ -242,7 +256,7 @@ WorkSync/
 │       │   └── TaskDetail.tsx             # รายละเอียดงาน & Checklist & Mention
 │       └── lib/
 │           ├── api.ts                     # API Client + Global 401 Interceptor + Auto-Paging (100/page) + Canvas Image Compression
-│           ├── auth.ts                    # Entry-Origin-Aware Positive-Check Logout, getLoginChallenge, Auto-Paging Admin APIs
+│           ├── auth.ts                    # Entry-Origin-Aware Logout, getLoginChallenge, getAuditLogs/exportAuditLogs, Auto-Paging
 │           └── effects.ts                 # Confetti, Web Audio Chime, Haptic Vibration
 ├── docker-compose.yml                     # Production Docker config (ปลอดพอร์ต 80/443, mount docs/blueprint:ro)
 ├── docker-compose.override.yml            # Local Docker config (map 80:3000 สำหรับ localhost)
@@ -254,7 +268,7 @@ WorkSync/
 
 ## 🔍 6. ประวัติการแก้ปัญหาและการอัปเกรดล่าสุด (Incident & Upgrade Log)
 
-### 1.1 Upgrade v2.19.0 → v2.20.0 (27 ธันวาคม 2026)
+### 1.1 Upgrade v2.19.0 → v2.20.0 (27 ธันวาคม 2026 — Commit `e65545a`)
 - **Phase 1 (Schema, Event Taxonomy & Missing Call Sites):** เพิ่ม `event_id` และ `severity` (+ Indexes) บน `transaction_logs` แบบ Additive, สร้าง `api/src/common/event-taxonomy.util.ts` (`resolveEventMetadata`, `redactSecretsForLog`, `toCefSeverity`), และเติม `recordLog()` ที่ขาด (`4624`/`4625` Local/AD Login, `4634` Manual Logout, `4625` SSO Inactive Denied, `4720`/`4722`/`4724`/`4725`/`4726`/`4728`/`4738` User Lifecycle, `5501` Daily Digest, `5502` Telegram Announce/Test)
 - **Phase 2 (Centralized Spoke-to-CIAM Log Ingestion):** สร้าง `CiamLogShipperService` (Non-blocking Micro-Batch Queue + Circuit Breaker + Secret Redaction + SSRF `safeFetch` + `external_event_id` Idempotency) ส่งไปยัง `POST {ciam_base_url}/api/v1/logs/ingest` ควบคุมผ่าน `system_settings` (`ciam_app_code`, `ciam_log_shipping_enabled`)
 - **Phase 3 (Expandable Audit Explorer, Export & Auditor Isolation):** สร้าง `TransactionLogsController` (`GET /api/v1/audit-logs`, `GET /api/v1/audit-logs/export?format=csv|json|cef`), `AuditLogExplorer.tsx` (Expandable Drawer + Multi-Filter + Export), หน้า `/audit-logs` แยกเฉพาะสำหรับ `ADMIN` + `AUDITOR` (ซ่อน Settings/Users/Announce จาก `AUDITOR` 100%), เปิด `/admin/login-logs` แบบ Read-Only ให้ `AUDITOR`, และลดข้อมูล `GET /api/ai/status` เหลือ `{ enabled }`
@@ -314,8 +328,11 @@ docker compose restart nextjs-app
 
 เมื่อกลับมาพัฒนาต่อ ให้โฟกัสในประเด็นดังต่อไปนี้:
 
-1. **ทดสอบมาตรฐาน Central IAM v2.19.0 บน Production จริง:**
-   - ตรวจสอบ `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts` ว่าแสดง `"framework_version": "2.19.0"`
+1. **ทดสอบมาตรฐาน Central IAM v2.20.0 บน Production จริง:**
+   - ตรวจสอบ `GET /api/auth/sso/config` และ `GET /api/v1/directory/accounts` ว่าแสดง `"framework_version": "2.20.0"`
+   - ตรวจสอบการส่ง Log ขึ้น Central IAM (`POST {ciam_base_url}/api/v1/logs/ingest`) ว่าได้รับ Event IDs (`4624`, `4625`, `4634`, `4647`, `4648`, `4719`–`4740`, `5105`, `5501`–`5502`, `5601`–`5602`) พร้อม Deduplication ด้วย `external_event_id` และ Redact ความลับครบถ้วน
+   - ทดสอบหน้า `/audit-logs` (**Expandable Audit Log Explorer**) และการส่งออก `CSV`, `JSON (ECS 8.11)`, `CEF`
+   - ตรวจสอบสิทธิ์ `AUDITOR`: เข้าดู `/audit-logs`, `/admin/login-logs` และ System Blueprint ได้แบบ Read-Only แต่ไม่เห็นเมนู Settings/Users/Announce และ API ตั้งค่าคืน `403`, รวมถึง `GET /api/ai/status` คืนเฉพาะ `{ enabled }`
    - ทดสอบ **Entry-Origin-Aware Logout 3 กรณี:** (1) Local/PIN Logout & Idle Timeout ➔ หยุดที่ `/login` เท่านั้น, (2) Direct SSO Logout ➔ ผ่าน `/api/v1/oauth/logout?full_logout=1` แล้วหยุดที่ `/login`, (3) Portal Launch (`/auth/start?launch=portal`) Manual Logout ➔ ผ่าน `/api/v1/oauth/logout?return_to_portal=1` กลับ `/portal`
    - ทดสอบ **OWASP API Security Controls:** ตรวจว่า `ADMIN` ถูกบล็อกไม่ให้ใช้/ตั้ง PIN, `AUDITOR` ถูกบล็อก `403` บนคำขอเขียน, `GET /users` / `/items/task_comments` / `/items/tasks/stream` ปฏิเสธเมื่อไม่มี JWT, และ Rate Limit/Security Headers ทำงานครบถ้วน
 2. **ตั้งค่า In-App AI Copilot กับ External LLM / Local Ollama:**
