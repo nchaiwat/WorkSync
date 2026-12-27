@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { TransactionLogsService } from '../transaction-logs/transaction-logs.service';
+import { CiamLogShipperService } from '../transaction-logs/ciam-log-shipper.service';
 import { safeFetch, validateOutboundUrl } from '../common/safe-fetch.util';
 
 export interface CiamConfigResponse {
@@ -8,6 +9,8 @@ export interface CiamConfigResponse {
   ciam_client_id: string;
   ciam_client_secret_masked: string;
   ciam_m2m_key_masked?: string;
+  ciam_app_code: string;
+  ciam_log_shipping_enabled: boolean;
   ciam_sso_enabled: boolean;
   ciam_break_glass_active: boolean;
   ciam_ad_gateway_url: string;
@@ -23,6 +26,8 @@ export class UpdateCiamDto {
   ciam_client_id?: string;
   ciam_client_secret?: string;
   ciam_m2m_key?: string;
+  ciam_app_code?: string;
+  ciam_log_shipping_enabled?: boolean;
   ciam_sso_enabled?: boolean;
   ciam_break_glass_active?: boolean;
   ciam_ad_gateway_url?: string;
@@ -57,6 +62,7 @@ export class SettingsService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly transactionLogsService: TransactionLogsService,
+    private readonly ciamLogShipper: CiamLogShipperService,
   ) {}
 
   async onModuleInit() {
@@ -75,6 +81,7 @@ export class SettingsService implements OnModuleInit {
         });
       }
       this.isLoaded = true;
+      this.ciamLogShipper.invalidateConfigCache();
       this.logger.log(`Dynamic System Settings cache refreshed: ${rows.length} keys loaded.`);
     } catch (err: any) {
       this.logger.warn(`Could not preload system settings (DB might not be ready yet): ${err.message}`);
@@ -141,6 +148,8 @@ export class SettingsService implements OnModuleInit {
     const clientId = await this.get('ciam_client_id', 'worksync-spoke-client');
     const secret = await this.get('ciam_client_secret', '');
     const m2mKey = await this.get('ciam_m2m_key', 'sec_worksync_m2m_key_2026');
+    const appCode = await this.get('ciam_app_code', 'worksync');
+    const logShippingEnabled = await this.getBoolean('ciam_log_shipping_enabled', true);
     const ssoEnabled = await this.getBoolean('ciam_sso_enabled', true);
     const breakGlass = await this.getBoolean('ciam_break_glass_active', false);
     const adGateway = await this.get('ciam_ad_gateway_url', 'http://192.168.12.11:3100');
@@ -157,6 +166,8 @@ export class SettingsService implements OnModuleInit {
       ciam_client_id: clientId,
       ciam_client_secret_masked: this.maskSecret(secret),
       ciam_m2m_key_masked: this.maskSecret(m2mKey),
+      ciam_app_code: appCode,
+      ciam_log_shipping_enabled: logShippingEnabled,
       ciam_sso_enabled: ssoEnabled,
       ciam_break_glass_active: breakGlass,
       ciam_ad_gateway_url: adGateway,
@@ -304,6 +315,20 @@ export class SettingsService implements OnModuleInit {
           : undefined,
         dataType: 'integer',
         desc: 'ระยะเวลานับถอยหลังแจ้งเตือนก่อนตัดเซสชันอัตโนมัติ (หน่วย: วินาที)',
+      },
+      ciam_app_code: {
+        val: dto.ciam_app_code !== undefined
+          ? String(dto.ciam_app_code).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'worksync'
+          : undefined,
+        dataType: 'string',
+        desc: 'รหัสระบบลูกสำหรับส่ง Audit Log ไปยัง Central IAM (X-Spoke-App-Code)',
+      },
+      ciam_log_shipping_enabled: {
+        val: dto.ciam_log_shipping_enabled !== undefined
+          ? String(dto.ciam_log_shipping_enabled === true || String(dto.ciam_log_shipping_enabled).toLowerCase() === 'true')
+          : undefined,
+        dataType: 'boolean',
+        desc: 'สวิตช์เปิด/ปิดการส่ง Security Audit Logs ไปยัง Central IAM (Non-blocking)',
       },
     };
 

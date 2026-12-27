@@ -5,12 +5,15 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getMe, getAuthToken, logout as authLogout, admin } from '@/lib/auth';
 import SystemBlueprintViewer from '@/components/SystemBlueprintViewer';
+import AuditLogExplorer from '@/components/AuditLogExplorer';
 
 interface CiamSettings {
   ciam_base_url: string;
   ciam_client_id: string;
   ciam_client_secret_masked: string;
   ciam_m2m_key_masked?: string;
+  ciam_app_code?: string;
+  ciam_log_shipping_enabled?: boolean;
   ciam_sso_enabled: boolean;
   ciam_break_glass_active: boolean;
   ciam_ad_gateway_url: string;
@@ -60,6 +63,8 @@ export default function AdminSettingsPage() {
     ciam_client_id: 'worksync-spoke-client',
     ciam_client_secret_masked: '',
     ciam_m2m_key_masked: '',
+    ciam_app_code: 'worksync',
+    ciam_log_shipping_enabled: true,
     ciam_sso_enabled: true,
     ciam_break_glass_active: false,
     ciam_ad_gateway_url: 'http://192.168.12.11:3100',
@@ -161,6 +166,11 @@ export default function AdminSettingsPage() {
       if (res?.settings) {
         setSettings({
           ...res.settings,
+          ciam_app_code: res.settings.ciam_app_code || 'worksync',
+          ciam_log_shipping_enabled:
+            res.settings.ciam_log_shipping_enabled === undefined
+              ? true
+              : res.settings.ciam_log_shipping_enabled === true || res.settings.ciam_log_shipping_enabled === 'true',
           ciam_sso_enabled: res.settings.ciam_sso_enabled === true || res.settings.ciam_sso_enabled === 'true',
           ciam_break_glass_active: res.settings.ciam_break_glass_active === true || res.settings.ciam_break_glass_active === 'true',
           ciam_idle_timeout_minutes: Number(res.settings.ciam_idle_timeout_minutes) || 30,
@@ -398,6 +408,8 @@ export default function AdminSettingsPage() {
       const payload: any = {
         ciam_base_url: settings.ciam_base_url,
         ciam_client_id: settings.ciam_client_id,
+        ciam_app_code: settings.ciam_app_code || 'worksync',
+        ciam_log_shipping_enabled: Boolean(settings.ciam_log_shipping_enabled),
         ciam_sso_enabled: Boolean(settings.ciam_sso_enabled),
         ciam_ad_gateway_url: settings.ciam_ad_gateway_url,
         ciam_auto_provision_group: settings.ciam_auto_provision_group,
@@ -521,6 +533,12 @@ export default function AdminSettingsPage() {
               className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent whitespace-nowrap"
             >
               📢 ประกาศระบบ
+            </Link>
+            <Link
+              href="/audit-logs"
+              className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent whitespace-nowrap"
+            >
+              🛡️ Audit Logs
             </Link>
             <button
               type="button"
@@ -1194,6 +1212,52 @@ export default function AdminSettingsPage() {
                 />
                 <span className="text-[11px] text-gray-400 mt-1 block">ค่าแนะนำ: 60 วินาที (แสดง Modal เตือนล่วงหน้า 1 นาที)</span>
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                  Spoke App Code (X-Spoke-App-Code)
+                </label>
+                <input
+                  type="text"
+                  value={settings.ciam_app_code || 'worksync'}
+                  onChange={(e) => setSettings({ ...settings, ciam_app_code: e.target.value })}
+                  placeholder="worksync"
+                  className="w-full px-3.5 py-2 text-sm border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100 font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                />
+                <span className="text-[11px] text-gray-400 mt-1 block">ใช้ระบุชื่อระบบลูกเมื่อส่ง Security Audit Logs ไปยัง Central IAM (v2.20.0)</span>
+              </div>
+            </div>
+
+            {/* Centralized Log Shipping Switch */}
+            <div className="pt-3 border-t border-gray-100 dark:border-slate-700 flex items-center justify-between">
+              <div>
+                <span className="text-sm font-semibold text-gray-900 dark:text-white block">
+                  ส่ง Security Audit Logs ไปยัง Central IAM (Non-blocking Log Shipping)
+                </span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  ส่งเหตุการณ์สำคัญแบบ Micro-Batch ไปยัง <code>/api/v1/logs/ingest</code> พร้อม Redaction และ Circuit Breaker อัตโนมัติ
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(settings.ciam_log_shipping_enabled)}
+                onClick={() =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    ciam_log_shipping_enabled: !prev.ciam_log_shipping_enabled,
+                  }))
+                }
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 ${
+                  settings.ciam_log_shipping_enabled ? 'bg-emerald-600' : 'bg-gray-300 dark:bg-slate-600'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                    settings.ciam_log_shipping_enabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
             </div>
 
             {/* Enforce SSO Switch */}
@@ -1249,93 +1313,16 @@ export default function AdminSettingsPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <select
-                value={logCategory}
-                onChange={(e) => {
-                  setLogCategory(e.target.value);
-                  const token = getAuthToken();
-                  if (token) admin.getCiamLogs(token, e.target.value, 30).then((res) => setLogs(res?.data || []));
-                }}
-                className="px-3 py-1.5 text-xs border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-800 dark:text-gray-200 focus:outline-none"
+              <Link
+                href="/audit-logs"
+                className="px-3 py-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap"
               >
-                <option value="">ทั้งหมด (All Categories)</option>
-                <option value="ciam_sso">ciam_sso (SSO Events)</option>
-                <option value="security_break_glass">security_break_glass (Break-Glass)</option>
-                <option value="security_bot">security_bot (Bot Defense)</option>
-                <option value="security_password">security_password (Password Policy)</option>
-                <option value="system_setting">system_setting (Config Changes)</option>
-                <option value="system_blueprint">system_blueprint (Blueprint Audit)</option>
-              </select>
+                เปิดหน้า Audit Logs เต็มจอ &rarr;
+              </Link>
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-gray-50 dark:bg-slate-700/50 text-gray-600 dark:text-gray-300 font-semibold border-b border-gray-200 dark:border-slate-700">
-                <tr>
-                  <th className="py-2.5 px-3">เวลา (Timestamp)</th>
-                  <th className="py-2.5 px-3">หมวดหมู่ (Category)</th>
-                  <th className="py-2.5 px-3">การกระทำ (Action)</th>
-                  <th className="py-2.5 px-3">สถานะ</th>
-                  <th className="py-2.5 px-3">Client IP</th>
-                  <th className="py-2.5 px-3">ข้อความ (Message)</th>
-                  <th className="py-2.5 px-3">ดำเนินการโดย</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-slate-700/60">
-                {logs.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-gray-400">
-                      ยังไม่มีบันทึก Transaction Logs ในระบบ
-                    </td>
-                  </tr>
-                ) : (
-                  logs.map((log) => {
-                    const logTs = log.createdAt || log.created_at;
-                    const logIp = log.ipAddress || log.ip_address || '127.0.0.1 (SYSTEM)';
-                    const logActor = log.triggeredBy || log.triggered_by || '-';
-                    return (
-                    <tr key={log.id} className="hover:bg-gray-50/50 dark:hover:bg-slate-700/30">
-                      <td className="py-2.5 px-3 text-gray-500 dark:text-gray-400 whitespace-nowrap font-mono text-[11px]">
-                        {logTs ? new Date(logTs).toLocaleString('th-TH') : '-'}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span className="px-2 py-0.5 rounded bg-gray-100 dark:bg-slate-700 text-gray-700 dark:text-gray-300 font-mono text-[10px]">
-                          {log.category}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 font-medium text-gray-800 dark:text-gray-200 font-mono text-[11px]">
-                        {log.action}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
-                          log.status === 'success'
-                            ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400'
-                            : log.status === 'failed'
-                            ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400'
-                            : log.status === 'warning'
-                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-                            : 'bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400'
-                        }`}>
-                          {log.status}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {logIp}
-                      </td>
-                      <td className="py-2.5 px-3 text-gray-700 dark:text-gray-300 max-w-xs truncate" title={log.message}>
-                        {log.message}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-gray-500 dark:text-gray-400">
-                        {logActor}
-                      </td>
-                    </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+          <AuditLogExplorer compact />
         </section>
           </>
         )}

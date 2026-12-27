@@ -179,11 +179,38 @@ export class AuthController {
         await this.transactionLogsService.recordLog({
           category: 'ciam_sso',
           action: 'session_idle_timeout',
+          eventId: 4647,
+          severity: 'LOW',
           status: 'info',
           ipAddress: ip,
           message: `ระบบตัดเซสชันและออกจากระบบอัตโนมัติเนื่องจากไม่มีการใช้งานเกิน ${idleTimeoutMinutes} นาที (Idle Timeout)`,
           details: { idle_minutes: idleTimeoutMinutes, user: username, ip },
           triggeredBy: 'system:idle_timeout',
+          targetUsername: username,
+        });
+      }
+    } else {
+      let username = body?.username || '';
+      if (!username && decoded?.sub) {
+        const user = await this.usersService.findOneById(decoded.sub).catch(() => null);
+        username = user?.username || decoded?.email || decoded?.sub;
+      }
+      if (username) {
+        await this.transactionLogsService.recordLog({
+          category: 'ciam_sso',
+          action: 'user_logout',
+          eventId: 4634,
+          severity: 'INFO',
+          status: 'info',
+          ipAddress: ip,
+          message: `ออกจากระบบ (Manual Logout): '${username}'`,
+          details: {
+            user: username,
+            auth_provider: decoded?.auth_provider || 'local',
+            ip,
+          },
+          triggeredBy: `user:${username}`,
+          targetUsername: username,
         });
       }
     }

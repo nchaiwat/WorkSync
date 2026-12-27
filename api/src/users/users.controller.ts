@@ -17,9 +17,11 @@ import {
 } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { TelegramService } from '../telegram/telegram.service';
+import { TransactionLogsService } from '../transaction-logs/transaction-logs.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import { escapeHtml } from '../common/safe-fetch.util';
+import { extractClientIp } from '../common/ip.util';
 import * as express from 'express';
 import { Role } from '@prisma/client';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -32,6 +34,7 @@ export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     private readonly telegramService: TelegramService,
+    private readonly transactionLogsService: TransactionLogsService,
   ) {}
 
   private parseRole(rawRole: any): Role {
@@ -109,6 +112,23 @@ export class UsersController {
       status: body.status || 'active',
     });
 
+    await this.transactionLogsService.recordLog({
+      category: 'identity',
+      action: 'user_created',
+      eventId: 4720,
+      severity: 'LOW',
+      status: 'success',
+      ipAddress: extractClientIp(req),
+      message: `สร้างบัญชีผู้ใช้ใหม่ '${user.username}' โดย '${currentUser.username}'`,
+      details: {
+        target_username: user.username,
+        role: user.role,
+        is_ad_auth: user.isAdAuth,
+      },
+      triggeredBy: `user:${currentUser.username}`,
+      targetUsername: user.username,
+    });
+
     return {
       data: {
         id: user.id,
@@ -182,6 +202,84 @@ export class UsersController {
     }
 
     const user = await this.usersService.update(id, updates);
+    const ip = extractClientIp(req);
+    const changedKeys = Object.keys(updates).filter((k) => k !== 'password' && k !== 'pinCode');
+    let recordedSpecific = false;
+
+    if (updates.role !== undefined && updates.role !== targetUser.role) {
+      recordedSpecific = true;
+      await this.transactionLogsService.recordLog({
+        category: 'identity',
+        action: 'user_role_changed',
+        eventId: 4728,
+        severity: 'HIGH',
+        status: 'warning',
+        ipAddress: ip,
+        message: `เปลี่ยนบทบาทผู้ใช้ '${user.username}' จาก ${targetUser.role} เป็น ${user.role} โดย '${currentUser.username}'`,
+        details: {
+          target_username: user.username,
+          old_role: targetUser.role,
+          new_role: user.role,
+        },
+        triggeredBy: `user:${currentUser.username}`,
+        targetUsername: user.username,
+      });
+    }
+
+    if (updates.status !== undefined && updates.status !== targetUser.status) {
+      recordedSpecific = true;
+      const isEnabling = updates.status === 'active';
+      await this.transactionLogsService.recordLog({
+        category: 'identity',
+        action: isEnabling ? 'user_enabled' : 'user_disabled',
+        eventId: isEnabling ? 4722 : 4725,
+        severity: isEnabling ? 'LOW' : 'HIGH',
+        status: isEnabling ? 'success' : 'warning',
+        ipAddress: ip,
+        message: isEnabling
+          ? `เปิดใช้งานบัญชีผู้ใช้ '${user.username}' โดย '${currentUser.username}'`
+          : `ปิดใช้งาน/ระงับสิทธิ์บัญชีผู้ใช้ '${user.username}' โดย '${currentUser.username}'`,
+        details: {
+          target_username: user.username,
+          old_status: targetUser.status,
+          new_status: updates.status,
+        },
+        triggeredBy: `user:${currentUser.username}`,
+        targetUsername: user.username,
+      });
+    }
+
+    if (updates.password !== undefined && isAdmin && currentUser.id !== id) {
+      recordedSpecific = true;
+      await this.transactionLogsService.recordLog({
+        category: 'identity',
+        action: 'admin_reset_password',
+        eventId: 4724,
+        severity: 'MEDIUM',
+        status: 'warning',
+        ipAddress: ip,
+        message: `ผู้ดูแลระบบ '${currentUser.username}' รีเซ็ตรหัสผ่านให้ '${user.username}'`,
+        details: { target_username: user.username },
+        triggeredBy: `user:${currentUser.username}`,
+        targetUsername: user.username,
+      });
+    }
+
+    if (!recordedSpecific) {
+      await this.transactionLogsService.recordLog({
+        category: 'identity',
+        action: 'user_profile_updated',
+        eventId: 4738,
+        severity: 'LOW',
+        status: 'info',
+        ipAddress: ip,
+        message: `แก้ไขข้อมูลโปรไฟล์ผู้ใช้ '${user.username}' โดย '${currentUser.username}'`,
+        details: { target_username: user.username, changed_fields: changedKeys },
+        triggeredBy: `user:${currentUser.username}`,
+        targetUsername: user.username,
+      });
+    }
+
     return {
       data: {
         id: user.id,
@@ -210,7 +308,20 @@ export class UsersController {
     if (currentUser.role !== Role.ADMIN) {
       throw new ForbiddenException('เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถลบผู้ใช้ได้');
     }
+    const target = await this.usersService.findOneById(id);
     await this.usersService.remove(id);
+    await this.transactionLogsService.recordLog({
+      category: 'identity',
+      action: 'user_deleted',
+      eventId: 4726,
+      severity: 'HIGH',
+      status: 'warning',
+      ipAddress: extractClientIp(req),
+      message: `ลบบัญชีผู้ใช้ '${target?.username || id}' โดย '${currentUser.username}'`,
+      details: { target_username: target?.username || id },
+      triggeredBy: `user:${currentUser.username}`,
+      targetUsername: target?.username || id,
+    });
     return { data: { success: true } };
   }
 
@@ -319,6 +430,19 @@ export class UsersController {
       const formattedMessage = `${header}📢 <b>ประกาศสำคัญ!</b>\n\n${escapeHtml(message.trim())}`;
       await this.telegramService.broadcastNotification(telegramIds, formattedMessage);
     }
+
+    await this.transactionLogsService.recordLog({
+      category: 'system_alert',
+      action: 'telegram_announce',
+      eventId: 5502,
+      severity: 'INFO',
+      status: 'success',
+      ipAddress: extractClientIp(req),
+      message: `ส่งประกาศระบบผ่าน Telegram ไปยัง ${telegramIds.length} ผู้รับ โดย '${currentUser.username}'`,
+      details: { recipients_count: telegramIds.length },
+      recordsCount: telegramIds.length,
+      triggeredBy: `user:${currentUser.username}`,
+    });
 
     return { data: { success: true, sentCount: telegramIds.length } };
   }

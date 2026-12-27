@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
 import { SettingsService } from '../settings/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { TransactionLogsService } from '../transaction-logs/transaction-logs.service';
 import { escapeHtml } from '../common/safe-fetch.util';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -18,6 +19,7 @@ export class EmailService implements OnModuleInit {
   constructor(
     private readonly settingsService: SettingsService,
     private readonly prisma: PrismaService,
+    private readonly transactionLogsService: TransactionLogsService,
   ) {}
 
   onModuleInit() {
@@ -271,6 +273,24 @@ export class EmailService implements OnModuleInit {
       await this.prisma.user.update({
         where: { id: user.id },
         data: { lastDigestSentAt: new Date() },
+      });
+
+      await this.transactionLogsService.recordLog({
+        category: 'system_alert',
+        action: 'daily_digest_sent',
+        eventId: 5501,
+        severity: 'INFO',
+        status: 'success',
+        ipAddress: '127.0.0.1 (SYSTEM)',
+        message: `ส่ง Daily Email Digest ให้ '${user.username}' สำเร็จ (${totalCount} ภารกิจ)`,
+        details: {
+          target_username: user.username,
+          email: user.email,
+          tasks_count: totalCount,
+        },
+        recordsCount: totalCount,
+        triggeredBy: 'system:daily_digest',
+        targetUsername: user.username,
       });
 
       this.logger.log(`Daily digest sent to ${user.email} (${userDisplayName})`);

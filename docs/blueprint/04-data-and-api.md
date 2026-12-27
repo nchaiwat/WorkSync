@@ -51,6 +51,8 @@ erDiagram
         int id PK
         string category
         string action
+        int eventId "Windows-Aligned 4624-5603"
+        string severity "INFO | LOW | MEDIUM | HIGH | CRITICAL"
         string status
         string ipAddress
         string message
@@ -80,7 +82,7 @@ erDiagram
 
 ## 2. รายการคีย์มาตรฐานใน `system_settings` (Key Catalog — Zero Secrets)
 
-- **หมวด `central_iam`:** `ciam_base_url`, `ciam_client_id`, `ciam_client_secret`, `ciam_m2m_key`, `ciam_sso_enabled`, `ciam_break_glass_active`, `ciam_ad_gateway_url`, `ciam_auto_provision_group`, `ciam_session_ttl_minutes`, `ciam_idle_timeout_minutes`, `ciam_idle_warning_seconds`
+- **หมวด `central_iam`:** `ciam_base_url`, `ciam_client_id`, `ciam_client_secret`, `ciam_m2m_key`, `ciam_app_code`, `ciam_log_shipping_enabled`, `ciam_sso_enabled`, `ciam_break_glass_active`, `ciam_ad_gateway_url`, `ciam_auto_provision_group`, `ciam_session_ttl_minutes`, `ciam_idle_timeout_minutes`, `ciam_idle_warning_seconds`
 - **หมวด `ai_copilot`:** `ai_copilot_enabled`, `ai_provider`, `ai_model`, `ai_api_key`, `ai_base_url`, `ai_system_prompt`, `ai_allow_mcp_tools`
 - **หมวด `email`:** `smtp_host`, `smtp_port`, `smtp_sender_email`, `smtp_password`
 
@@ -102,16 +104,18 @@ erDiagram
 | **Auth / Password** | `POST /auth/local/change-password` (alias `/auth/change-password`) | `JwtAuthGuard` (Non-Auditor) | — | `ACTIVE` | เปลี่ยนรหัสผ่าน Local ตามเกณฑ์ 6 ข้อ |
 | **Auth / Profile** | `GET /users/me` | `JwtAuthGuard` | — | `ACTIVE` | ดึงโปรไฟล์ผู้ใช้ปัจจุบันและสถานะรหัสผ่าน |
 | **Auth / Logs** | `GET /auth/login-logs` | `ADMIN`, `AUDITOR` | `limit <= 100` | `ACTIVE` | ดูประวัติ Login Logs แบบแบ่งหน้า |
-| **SSO (Group B)** | `GET /api/auth/sso/config` (alias `/auth/sso/config`) | Public | — | `ACTIVE` | คืนสถานะ SSO, Idle Config และ `framework_version: 2.19.0` |
+| **SSO (Group B)** | `GET /api/auth/sso/config` (alias `/auth/sso/config`) | Public | — | `ACTIVE` | คืนสถานะ SSO, Idle Config และ `framework_version: 2.20.0` |
 | **SSO (Group B)** | `POST /api/auth/sso/authorize-url` (alias `/auth/sso/authorize-url`) | Public | `20 req/min/IP` | `ACTIVE` | สร้าง PKCE S256 และรองรับ `prompt=login&reason=idle_timeout` |
 | **SSO (Group B)** | `POST /api/auth/sso/callback` (alias `/auth/sso/callback`) | Public | `10 req/min/IP` | `ACTIVE` | แลก Token (`safeFetch`), ตรวจ RS256 JWKS, Provision หรือ `403` |
 | **SSO (Group B)** | `POST /api/auth/sso/break-glass-toggle` | `ADMIN` | — | `ACTIVE` | สลับโหมดฉุกเฉิน Break-Glass + Telegram Alert |
-| **Directory (Group C)** | `GET /api/v1/directory/accounts` (+ `/v1/...`, `/api/directory/...`) | `CiamM2mGuard` (`timingSafeEqual` + IP + Timestamp) | — | `ACTIVE` | M2M Inventory (`framework_version: 2.19.0`) & Ping |
+| **Directory (Group C)** | `GET /api/v1/directory/accounts` (+ `/v1/...`, `/api/directory/...`) | `CiamM2mGuard` (`timingSafeEqual` + IP + Timestamp) | — | `ACTIVE` | M2M Inventory (`framework_version: 2.20.0`) & Ping |
 | **Directory (Group C)** | `POST /api/v1/directory/accounts`, `PATCH .../accounts/:username/status` | `CiamM2mGuard` | — | `ACTIVE` | Provisioning (AD/Local) & 1-Click Offboarding |
 | **Settings (Group A)** | `GET/PUT /api/settings/ciam-sso`, `POST .../test-connection` | `ADMIN` | SSRF Guard | `ACTIVE` | จัดการค่า CIAM (`validateOutboundUrl`) และทดสอบ Discovery/JWKS (`safeFetch`) |
-| **Settings (Logs)** | `GET /api/settings/ciam-sso/logs` | `ADMIN`, `AUDITOR` | `limit <= 100` | `ACTIVE` | ดู `transaction_logs` (ISO 27001 + Client IP) |
+| **Settings (Logs)** | `GET /api/settings/ciam-sso/logs` | `ADMIN`, `AUDITOR` | `limit <= 100` | `ACTIVE` | ดู `transaction_logs` (Backward-compatible + Multi-Filter) |
+| **Audit Logs (Group K)** | `GET /api/v1/audit-logs` (+ `/api/audit-logs`, `/audit-logs`) | `ADMIN`, `AUDITOR` | `limit <= 100` | `ACTIVE` | ค้นหา/กรอง Audit Logs ตาม `event_id`, `category`, `severity`, `status`, `date_from`, `date_to`, `search` |
+| **Audit Export (Group K)** | `GET /api/v1/audit-logs/export?format=csv|json|cef` | `ADMIN`, `AUDITOR` | `10 req/min/user` | `ACTIVE` | ส่งออก Audit Logs (UTF-8 CSV / ECS 8.11 JSON / CEF) พร้อมบันทึก `5602` |
 | **Settings (SMTP)** | `GET/PUT /api/settings/smtp`, `POST /api/settings/smtp/test` | `ADMIN` | Test `5 req/min/user` | `ACTIVE` | ตั้งค่าและทดสอบส่งอีเมล SMTP |
-| **AI Copilot (Group E)** | `GET /api/ai/status`, `POST /api/ai/chat` | `JwtAuthGuard` (RBAC Scoped) | Chat `15 req/min/user` | `ACTIVE` | ตรวจสถานะ Widget และสนทนา Read-Only (`safeFetch` + DLP) |
+| **AI Copilot (Group E)** | `GET /api/ai/status`, `POST /api/ai/chat` | `JwtAuthGuard` (RBAC Scoped) | Chat `15 req/min/user` | `ACTIVE` | ตรวจสถานะ Widget (`{ enabled }` เท่านั้น) และสนทนา Read-Only (`safeFetch` + DLP) |
 | **AI Admin (Group E)** | `GET/PUT /api/settings/ai`, `POST /api/settings/ai/test` | `ADMIN` | SSRF Guard | `ACTIVE` | ตั้งค่า (`validateOutboundUrl`) และทดสอบ AI Provider |
 | **Blueprint (Group I)** | `GET /api/v1/system/blueprint`, `GET /api/v1/system/blueprint/export` | `ADMIN`, `AUDITOR` | Export `10 req/min/user` | `ACTIVE` | อ่านและดาวน์โหลดเอกสารพิมพ์เขียวระบบ (`403` สำหรับ `USER`) |
 | **Users** | `GET /users` | `JwtAuthGuard` | `limit <= 100` | `ACTIVE` | ดึงรายชื่อผู้ใช้แบบแบ่งหน้า |

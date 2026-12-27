@@ -19,6 +19,7 @@ export default function AdminLoginLogsPage() {
   const router = useRouter();
   const [logs, setLogs] = useState<LoginLog[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isAuditor, setIsAuditor] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -42,11 +43,17 @@ export default function AdminLoginLogsPage() {
       const me = await getMe(token);
       const ADMIN_ROLE_ID = 'f9826f7f-a8b9-4fe0-9d61-3047fbc101f0'; // Administrator role
       const roleId = typeof me.role === 'object' ? me.role?.id : me.role;
-      if (roleId !== ADMIN_ROLE_ID) {
+      const roleName = typeof me.role === 'object' ? me.role?.name : '';
+      if (roleId === ADMIN_ROLE_ID || roleName === 'Administrator') {
+        setIsAdmin(true);
+        setIsAuditor(false);
+      } else if (roleId === 'auditor' || roleName === 'Auditor') {
+        setIsAdmin(false);
+        setIsAuditor(true);
+      } else {
         router.push('/');
         return;
       }
-      setIsAdmin(true);
       loadLogs();
     } catch {
       router.push('/login');
@@ -96,7 +103,7 @@ export default function AdminLoginLogsPage() {
     return matchesSearch && matchesStatus && matchesMode;
   });
 
-  if (!isAdmin) return null;
+  if (!isAdmin && !isAuditor) return null;
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-slate-900">
@@ -122,32 +129,52 @@ export default function AdminLoginLogsPage() {
             </div>
           </div>
 
-          {/* Navigation Tabs */}
+          {/* Navigation Tabs — Strict Admin-Only Settings Visibility (§17.1) */}
           <div className="flex gap-6 mt-4 border-t border-gray-100 dark:border-slate-700 pt-3 overflow-x-auto scrollbar-none">
-            <Link
-              href="/admin/users"
-              className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent"
-            >
-              👥 ผู้ใช้งานในระบบ
-            </Link>
+            {isAdmin && (
+              <Link
+                href="/admin/users"
+                className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent whitespace-nowrap"
+              >
+                👥 ผู้ใช้งานในระบบ
+              </Link>
+            )}
             <Link
               href="/admin/login-logs"
-              className="text-sm font-semibold text-blue-600 dark:text-blue-400 border-b-2 border-blue-500 pb-2"
+              className="text-sm font-semibold text-blue-600 dark:text-blue-400 border-b-2 border-blue-500 pb-2 whitespace-nowrap"
             >
               📋 ประวัติการเข้าใช้งาน
             </Link>
+            {isAdmin && (
+              <Link
+                href="/admin/announce"
+                className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent whitespace-nowrap"
+              >
+                📢 ประกาศระบบ
+              </Link>
+            )}
             <Link
-              href="/admin/announce"
-              className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent"
+              href="/audit-logs"
+              className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent whitespace-nowrap"
             >
-              📢 ประกาศระบบ
+              🛡️ Audit Logs
             </Link>
-            <Link
-              href="/admin/settings"
-              className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent"
-            >
-              ⚙️ ตั้งค่าระบบ (Settings)
-            </Link>
+            {!isAdmin && (
+              <Link
+                href="/audit-logs?tab=blueprint"
+                className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent whitespace-nowrap"
+              >
+                📐 System Blueprint
+              </Link>
+            )}
+            {isAdmin && (
+              <Link
+                href="/admin/settings"
+                className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 pb-2 border-b-2 border-transparent whitespace-nowrap"
+              >
+                ⚙️ ตั้งค่าระบบ (Settings)
+              </Link>
+            )}
           </div>
 
         </div>

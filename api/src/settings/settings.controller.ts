@@ -96,14 +96,37 @@ export class SettingsController {
 
   @UseGuards(JwtAuthGuard)
   @Get('ciam-sso/logs')
-  async getCiamLogs(@Query('category') category: string, @Query('limit') limit: string, @Req() req: express.Request) {
+  async getCiamLogs(
+    @Query('category') category: string,
+    @Query('limit') limit: string,
+    @Query('offset') offset: string,
+    @Query('event_id') eventId: string,
+    @Query('severity') severity: string,
+    @Query('status') status: string,
+    @Query('search') search: string,
+    @Query('date_from') dateFrom: string,
+    @Query('date_to') dateTo: string,
+    @Req() req: express.Request,
+  ) {
     this.checkAdminOrAuditor(req);
     const parsedLimit = limit ? parseInt(limit, 10) : 50;
-    const limitNum = Math.min(100, Math.max(1, isNaN(parsedLimit) ? 50 : parsedLimit));
-    const logs = await this.transactionLogsService.getRecentLogs(category || undefined, limitNum);
+    const parsedOffset = offset ? parseInt(offset, 10) : 0;
+    const parsedEventId = eventId ? parseInt(eventId, 10) : undefined;
+    const result = await this.transactionLogsService.queryLogs({
+      category: category || undefined,
+      eventId: parsedEventId !== undefined && !isNaN(parsedEventId) ? parsedEventId : undefined,
+      severity: severity || undefined,
+      status: status || undefined,
+      search: search || undefined,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+      limit: Math.min(100, Math.max(1, isNaN(parsedLimit) ? 50 : parsedLimit)),
+      offset: Math.max(0, isNaN(parsedOffset) ? 0 : parsedOffset),
+    });
     return {
       status: 'success',
-      data: logs,
+      data: result.logs,
+      meta: { total: result.total, limit: result.limit, offset: result.offset },
     };
   }
 

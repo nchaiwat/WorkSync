@@ -2,7 +2,7 @@
 
 **แอปพลิเคชัน:** WorkSync (Task Tracking & Enterprise Collaboration Platform)  
 **องค์กร:** บริษัท วินโดว์ เอเชีย จำกัด (มหาชน)  
-**มาตรฐานความปลอดภัย:** Window Asia Central IAM Enterprise Integration Specification **v2.19.0** (Entry-Origin-Aware Logout, Strict Local Isolation & OWASP API Security Top 10 2023 Compliance)
+**มาตรฐานความปลอดภัย:** Window Asia Central IAM Enterprise Integration Specification **v2.20.0** (Admin-Only Settings, Windows-Aligned Event IDs, Centralized Spoke Log Ingestion & External SIEM Interoperability)
 
 ---
 
@@ -29,6 +29,7 @@ flowchart TD
     Api -->|"Prisma ORM (:5432)"| Postgres["worksync-postgres (:5432)"]
     Api -->|"OIDC PKCE S256 / RS256 JWKS / OAuth Logout (No Redirect)"| CIAM["Window Asia Central IAM (ciam.windowasia.com)"]
     CIAM -->|"M2M Group C (/api/v1/directory/* + timingSafeEqual)"| NextJS
+    Api -->|"Non-blocking Micro-Batch Log Ingest (/api/v1/logs/ingest)"| CIAM
     Api -->|"Break-Glass Fallback (SSRF Guarded)"| ADGW["Internal AD Gateway"]
     Api -->|"SMTP / Daily Digest (HTML Escaped)"| SMTP["SMTP Server"]
     Api -->|"Alerts & Task Notify (HTML Escaped)"| Telegram["Telegram Bot API"]

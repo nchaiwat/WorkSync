@@ -32,16 +32,13 @@ export class AiController {
     return extractClientIp(req);
   }
 
-  // ─── Authenticated Status Check (All Users) ──────────────────────────────
+  // ─── Authenticated Status Check (All Users — Data Minimization §17.1) ──
   @UseGuards(JwtAuthGuard)
   @Get(['ai/status', 'api/ai/status'])
   async getAiStatus() {
     const cfg = await this.aiService.getAiConfig();
     return {
       enabled: cfg.enabled,
-      provider: cfg.provider,
-      model: cfg.model,
-      has_api_key: cfg.has_api_key,
     };
   }
 

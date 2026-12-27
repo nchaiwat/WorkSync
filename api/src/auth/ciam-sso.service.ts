@@ -299,11 +299,14 @@ export class CiamSsoService {
           await this.transactionLogsService.recordLog({
             category: 'ciam_sso',
             action: 'account_deactivated',
+            eventId: 4625,
+            severity: 'MEDIUM',
             status: 'warning',
             ipAddress: ip,
             message: `ปฏิเสธการเข้าสู่ระบบ: บัญชีพนักงาน '${cleanUsername}' ถูกระงับสิทธิ์ในระบบนี้`,
             details: { username: cleanUsername, ip, browser_ip: ip, reason: `status is ${user.status}` },
             triggeredBy: `user:${cleanUsername}`,
+            targetUsername: cleanUsername,
           });
           throw new ForbiddenException(`บัญชีผู้ใช้ '${cleanUsername}' ถูกระงับสิทธิ์ในระบบ WorkSync`);
         }

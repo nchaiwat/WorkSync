@@ -170,12 +170,36 @@ export class AuthService {
     // 1. User not found in system
     if (!user) {
       await this.recordLoginLog(identifier, loginMode, ipAddress, 'DENIED', 'ไม่พบผู้ใช้งานนี้ในระบบ WorkSync');
+      await this.transactionLogsService.recordLog({
+        category: 'auth_local',
+        action: 'login_failed',
+        eventId: 4625,
+        severity: 'MEDIUM',
+        status: 'failed',
+        ipAddress,
+        message: `เข้าสู่ระบบ (${loginMode}) ล้มเหลว: ไม่พบผู้ใช้งาน '${identifier}'`,
+        details: { username: identifier, auth_type: loginMode, reason: 'UserNotFound' },
+        triggeredBy: `user:${identifier}`,
+        targetUsername: identifier,
+      });
       return null;
     }
 
     // 2. User status is not active
     if (user.status !== 'active') {
       await this.recordLoginLog(user.username, loginMode, ipAddress, 'DENIED', `บัญชีผู้ใช้อยู่ในสถานะ ${user.status}`);
+      await this.transactionLogsService.recordLog({
+        category: 'auth_local',
+        action: 'login_failed',
+        eventId: 4625,
+        severity: 'MEDIUM',
+        status: 'warning',
+        ipAddress,
+        message: `ปฏิเสธการเข้าสู่ระบบ (${loginMode}): บัญชี '${user.username}' อยู่ในสถานะ ${user.status}`,
+        details: { username: user.username, auth_type: loginMode, reason: `status:${user.status}` },
+        triggeredBy: `user:${user.username}`,
+        targetUsername: user.username,
+      });
       return null;
     }
 
@@ -183,6 +207,18 @@ export class AuthService {
     if (authType === 'ad') {
       if (!user.isAdAuth) {
         await this.recordLoginLog(user.username, 'AD', ipAddress, 'DENIED', 'บัญชีผู้ใช้นี้ยังไม่เปิดการใช้งาน Active Directory Authentication');
+        await this.transactionLogsService.recordLog({
+          category: 'auth_local',
+          action: 'login_failed',
+          eventId: 4625,
+          severity: 'MEDIUM',
+          status: 'warning',
+          ipAddress,
+          message: `ปฏิเสธการเข้าสู่ระบบ AD: บัญชี '${user.username}' ไม่ได้เปิดใช้งาน AD Auth`,
+          details: { username: user.username, auth_type: 'AD', reason: 'AdAuthDisabled' },
+          triggeredBy: `user:${user.username}`,
+          targetUsername: user.username,
+        });
         return null;
       }
 
@@ -190,6 +226,18 @@ export class AuthService {
       const isLocalMatch = await bcrypt.compare(pass, user.password);
       if (isLocalMatch) {
         await this.recordLoginLog(user.username, 'AD', ipAddress, 'ACCEPT', 'เข้าสู่ระบบผ่าน Active Directory สำเร็จ (ใช้ข้อมูลที่แคชไว้)');
+        await this.transactionLogsService.recordLog({
+          category: 'auth_local',
+          action: 'login_success',
+          eventId: 4624,
+          severity: 'INFO',
+          status: 'success',
+          ipAddress,
+          message: `เข้าสู่ระบบผ่าน Active Directory สำเร็จ: '${user.username}'`,
+          details: { username: user.username, auth_type: 'AD', cached: true },
+          triggeredBy: `user:${user.username}`,
+          targetUsername: user.username,
+        });
         await this.checkAndRecordBreakGlassLogin(user.username, ipAddress);
         const { password, ...result } = user;
         return result;
@@ -205,6 +253,18 @@ export class AuthService {
             'REJECT',
             adResult.message || 'รหัสผ่าน AD ไม่ถูกต้อง หรือบัญชีไม่มีสิทธิ์ในกลุ่ม AD',
           );
+          await this.transactionLogsService.recordLog({
+            category: 'auth_local',
+            action: 'login_failed',
+            eventId: 4625,
+            severity: 'MEDIUM',
+            status: 'failed',
+            ipAddress,
+            message: `เข้าสู่ระบบผ่าน AD ล้มเหลวสำหรับ '${user.username}'`,
+            details: { username: user.username, auth_type: 'AD', reason: adResult.message || 'InvalidAdCredentials' },
+            triggeredBy: `user:${user.username}`,
+            targetUsername: user.username,
+          });
           return null;
         }
 
@@ -214,12 +274,36 @@ export class AuthService {
         });
 
         await this.recordLoginLog(user.username, 'AD', ipAddress, 'ACCEPT', 'เข้าสู่ระบบผ่าน Active Directory สำเร็จ');
+        await this.transactionLogsService.recordLog({
+          category: 'auth_local',
+          action: 'login_success',
+          eventId: 4624,
+          severity: 'INFO',
+          status: 'success',
+          ipAddress,
+          message: `เข้าสู่ระบบผ่าน Active Directory สำเร็จ: '${user.username}'`,
+          details: { username: user.username, auth_type: 'AD' },
+          triggeredBy: `user:${user.username}`,
+          targetUsername: user.username,
+        });
         await this.checkAndRecordBreakGlassLogin(user.username, ipAddress);
 
         const { password, ...result } = user;
         return result;
       } catch (err: any) {
         await this.recordLoginLog(user.username, 'AD', ipAddress, 'ERROR', err.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อกับ AD Gateway');
+        await this.transactionLogsService.recordLog({
+          category: 'auth_local',
+          action: 'login_failed',
+          eventId: 4625,
+          severity: 'MEDIUM',
+          status: 'failed',
+          ipAddress,
+          message: `เข้าสู่ระบบ AD ขัดข้องสำหรับ '${user.username}': ${err.message || 'Gateway error'}`,
+          details: { username: user.username, auth_type: 'AD', reason: 'AdGatewayError', detail: err.message },
+          triggeredBy: `user:${user.username}`,
+          targetUsername: user.username,
+        });
         return null;
       }
     }
@@ -228,6 +312,18 @@ export class AuthService {
     const isMatch = await bcrypt.compare(pass, user.password);
     if (isMatch) {
       await this.recordLoginLog(user.username, 'LOCAL', ipAddress, 'ACCEPT', 'เข้าสู่ระบบสำเร็จ');
+      await this.transactionLogsService.recordLog({
+        category: 'auth_local',
+        action: 'login_success',
+        eventId: 4624,
+        severity: 'INFO',
+        status: 'success',
+        ipAddress,
+        message: `เข้าสู่ระบบด้วยบัญชีท้องถิ่นสำเร็จ: '${user.username}'`,
+        details: { username: user.username, auth_type: 'LOCAL' },
+        triggeredBy: `user:${user.username}`,
+        targetUsername: user.username,
+      });
       await this.checkAndRecordBreakGlassLogin(user.username, ipAddress);
 
       // Check 90-Day Forced Password Rotation (Section 13 / v2.12.0)
@@ -247,6 +343,18 @@ export class AuthService {
     }
 
     await this.recordLoginLog(user.username, 'LOCAL', ipAddress, 'REJECT', 'รหัสผ่านไม่ถูกต้อง');
+    await this.transactionLogsService.recordLog({
+      category: 'auth_local',
+      action: 'login_failed',
+      eventId: 4625,
+      severity: 'MEDIUM',
+      status: 'failed',
+      ipAddress,
+      message: `เข้าสู่ระบบด้วยบัญชีท้องถิ่นไม่สำเร็จ (รหัสผ่านไม่ถูกต้อง): '${user.username}'`,
+      details: { username: user.username, auth_type: 'LOCAL', reason: 'InvalidPassword' },
+      triggeredBy: `user:${user.username}`,
+      targetUsername: user.username,
+    });
     return null;
   }
 

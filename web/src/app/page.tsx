@@ -626,6 +626,16 @@ export default function Home() {
                                 🔑 ตั้งค่า PIN Code
                               </button>
                             )}
+                          {(currentUser?.role?.name === 'Auditor' ||
+                            currentUser?.role?.id === 'auditor') && (
+                            <Link
+                              href="/audit-logs"
+                              onClick={() => setShowUserDropdown(false)}
+                              className="w-full text-left py-2 px-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 rounded-lg transition-colors flex items-center gap-2"
+                            >
+                              🛡️ Audit Logs &amp; Blueprint (Read-Only)
+                            </Link>
+                          )}
                           <Link
                             href="/tasks/archive"
                             onClick={() => setShowUserDropdown(false)}
@@ -803,6 +813,16 @@ export default function Home() {
                                 🔑 ตั้งค่า PIN Code
                               </button>
                             )}
+                          {(currentUser?.role?.name === 'Auditor' ||
+                            currentUser?.role?.id === 'auditor') && (
+                            <Link
+                              href="/audit-logs"
+                              onClick={() => setShowUserDropdown(false)}
+                              className="w-full text-left py-2 px-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 rounded-lg transition-colors flex items-center gap-2"
+                            >
+                              🛡️ Audit Logs &amp; Blueprint (Read-Only)
+                            </Link>
+                          )}
                           <Link
                             href="/tasks/archive"
                             onClick={() => setShowUserDropdown(false)}

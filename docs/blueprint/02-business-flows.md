@@ -1,6 +1,6 @@
 # 02 — กระบวนการทำงานหลัก (Business & Security Flows)
 
-เอกสารนี้แสดงลำดับการทำงาน (Flows) สำคัญของระบบ WorkSync ตามมาตรฐาน **Central IAM v2.19.0** และ **OWASP API Security Top 10 (2023)**
+เอกสารนี้แสดงลำดับการทำงาน (Flows) สำคัญของระบบ WorkSync ตามมาตรฐาน **Central IAM v2.20.0** และ **OWASP API Security Top 10 (2023)**
 
 ---
 
@@ -107,3 +107,26 @@ sequenceDiagram
 - **90-Day Password Rotation:** บัญชี Local (`is_ad_auth = false`) ที่รหัสผ่านมีอายุ ≥ 90 วัน หรือ `must_change_password = true` จะถูก `SessionSecurityGuard` และหน้า Login บังคับเปิด `ForcedPasswordChangeModal` (ห้ามข้าม) เพื่อตั้งรหัสผ่านใหม่ตามเกณฑ์ 6 ข้อ
 - **Operational PIN Guard (`POST /auth/login-pin`):** ห้ามบัญชี `ADMIN` ตั้งค่าและใช้ PIN เด็ดขาด; บัญชี `USER` ที่กรอก PIN ผิดครบ 5 ครั้งจะถูกล็อกชั่วคราว 15 นาที พร้อมบันทึก `transaction_logs` หมวด `security_pin` และ IP จริงทุกครั้ง
 - **Real-Time Task Sync & Daily Digest:** การแก้ไขงานกระจาย Event ผ่าน SSE (`/items/tasks/stream` ป้องกันด้วย `JwtAuthGuard`) และระบบ Cron ภายในส่งอีเมล Daily Email Digest (HTML Escaped) ตามเวลาที่ผู้ใช้กำหนดผ่าน SMTP Config ในฐานข้อมูล
+
+---
+
+## 6. Centralized Spoke-to-CIAM Log Ingestion & External SIEM Flow (`v2.20.0`)
+
+```mermaid
+sequenceDiagram
+    participant App as WorkSync Controllers / Services
+    participant TxLog as TransactionLogsService
+    participant DB as PostgreSQL (transaction_logs)
+    participant Shipper as CiamLogShipperService (Micro-Batch)
+    participant CIAM as Central IAM (/api/v1/logs/ingest)
+    participant SIEM as External SIEM (Syslog/CEF/ECS/Splunk)
+
+    App->>TxLog: recordLog(category, action, status, ipAddress, details, eventId?, severity?)
+    TxLog->>TxLog: resolveEventMetadata() -> Windows Event ID (4624-5603) + Severity
+    TxLog->>TxLog: redactSecretsForLog() (Mask password/token/secret/api_key/cookie)
+    TxLog->>DB: INSERT transaction_logs (รวม event_id & severity)
+    TxLog--)Shipper: enqueue() Fire-and-Forget (Queue <= 500, NO await)
+    Note over Shipper: Flush ทุก 2.5s หรือครบ 50 รายการ (Batch <= 100) + Circuit Breaker (5 fail -> 60s)
+    Shipper->>CIAM: POST /api/v1/logs/ingest (X-Spoke-App-Code, X-Management-API-Key, external_event_id)
+    CIAM->>SIEM: Real-time Forward (RFC 5424 / CEF / ECS 8.11 / Splunk HEC)
+```

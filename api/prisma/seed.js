@@ -42,6 +42,8 @@ async function main() {
     { key: 'ciam_idle_timeout_minutes', value: '30', description: 'ระยะเวลาที่อนุญาตให้ผู้ใช้ไม่มีการใช้งาน (Idle Timeout หน่วย: นาที)', category: 'central_iam', dataType: 'integer' },
     { key: 'ciam_idle_warning_seconds', value: '60', description: 'ระยะเวลานับถอยหลังแจ้งเตือนก่อนตัดเซสชันอัตโนมัติ (หน่วย: วินาที)', category: 'central_iam', dataType: 'integer' },
     { key: 'ciam_m2m_key', value: 'sec_worksync_m2m_key_2026', description: 'รหัสผ่าน Management API Key สำหรับ Central IAM M2M Communication', category: 'central_iam', dataType: 'encrypted' },
+    { key: 'ciam_app_code', value: 'worksync', description: 'รหัสระบบลูกสำหรับส่ง Audit Log ไปยัง Central IAM (X-Spoke-App-Code)', category: 'central_iam', dataType: 'string' },
+    { key: 'ciam_log_shipping_enabled', value: 'true', description: 'สวิตช์เปิด/ปิดการส่ง Security Audit Logs ไปยัง Central IAM (Non-blocking)', category: 'central_iam', dataType: 'boolean' },
     // AI Copilot Settings (Section 2.1 / v2.8.0 / v2.12.0)
     { key: 'ai_copilot_enabled', value: 'false', description: 'สวิตช์หลักเปิด/ปิดการแสดงผลผู้ช่วย AI Copilot ประจำระบบ', category: 'ai_copilot', dataType: 'boolean' },
     { key: 'ai_provider', value: 'google', description: 'ผู้ให้บริการ AI: google, openai, anthropic, ollama, custom', category: 'ai_copilot', dataType: 'string' },

@@ -186,6 +186,8 @@ model TransactionLog {
   id           Int      @id @default(autoincrement())
   category     String   @db.VarChar(50)
   action       String   @db.VarChar(100)
+  eventId      Int?     @map("event_id")
+  severity     String   @default("INFO") @db.VarChar(20)
   status       String   @default("success") @db.VarChar(20)
   ipAddress    String   @default("127.0.0.1 (SYSTEM)") @map("ip_address") @db.VarChar(50)
   message      String   @db.VarChar(500)
@@ -196,6 +198,8 @@ model TransactionLog {
   createdAt    DateTime @default(now()) @map("created_at")
 
   @@index([category])
+  @@index([eventId], map: "idx_trans_logs_event_id")
+  @@index([severity], map: "idx_trans_logs_severity")
   @@index([ipAddress], map: "idx_trans_logs_ip")
   @@index([createdAt(sort: Desc)])
   @@map("transaction_logs")

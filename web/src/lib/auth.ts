@@ -497,6 +497,87 @@ export const admin = {
     return await res.json();
   },
 
+  // ─── Centralized Audit Logs Explorer & Export (Section 17 / v2.20.0) ────
+  async getAuditLogs(
+    token: string,
+    params: {
+      category?: string;
+      event_id?: string | number;
+      severity?: string;
+      status?: string;
+      search?: string;
+      date_from?: string;
+      date_to?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) {
+    const qs = new URLSearchParams();
+    if (params.category) qs.set('category', params.category);
+    if (params.event_id !== undefined && String(params.event_id).trim() !== '') {
+      qs.set('event_id', String(params.event_id));
+    }
+    if (params.severity) qs.set('severity', params.severity);
+    if (params.status) qs.set('status', params.status);
+    if (params.search) qs.set('search', params.search);
+    if (params.date_from) qs.set('date_from', params.date_from);
+    if (params.date_to) qs.set('date_to', params.date_to);
+    qs.set('limit', String(Math.min(100, Math.max(1, params.limit || 50))));
+    qs.set('offset', String(Math.max(0, params.offset || 0)));
+
+    const res = await fetch(`${API_BASE}/api/v1/audit-logs?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'ไม่สามารถดึงข้อมูล Audit Logs ได้');
+    }
+    return await res.json();
+  },
+
+  async exportAuditLogs(
+    token: string,
+    format: 'csv' | 'json' | 'cef',
+    params: {
+      category?: string;
+      event_id?: string | number;
+      severity?: string;
+      status?: string;
+      search?: string;
+      date_from?: string;
+      date_to?: string;
+    } = {},
+  ): Promise<{ blob: Blob; filename: string }> {
+    const qs = new URLSearchParams({ format });
+    if (params.category) qs.set('category', params.category);
+    if (params.event_id !== undefined && String(params.event_id).trim() !== '') {
+      qs.set('event_id', String(params.event_id));
+    }
+    if (params.severity) qs.set('severity', params.severity);
+    if (params.status) qs.set('status', params.status);
+    if (params.search) qs.set('search', params.search);
+    if (params.date_from) qs.set('date_from', params.date_from);
+    if (params.date_to) qs.set('date_to', params.date_to);
+
+    const res = await fetch(`${API_BASE}/api/v1/audit-logs/export?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'ไม่สามารถส่งออกข้อมูล Audit Logs ได้');
+    }
+    const disposition = res.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const ext = format === 'json' ? 'json' : format === 'cef' ? 'cef' : 'csv';
+    const filename =
+      match?.[1] ||
+      `WORKSYNC_AUDIT_LOGS_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.${ext}`;
+    const blob = await res.blob();
+    return { blob, filename };
+  },
+
   // ─── AI Copilot Admin Methods (Section 11 / v2.8.0 / v2.12.0) ───────────
   async getAiSettings(token: string) {
     const res = await fetch(`${API_BASE}/settings/ai`, {

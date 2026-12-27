@@ -1,6 +1,6 @@
 # WorkSync — Handover & Continuation Guide (HANDOFF.md)
-**อัปเดตล่าสุด:** 16 ธันวาคม 2026  
-**สถานะโปรเจกต์:** Production Ready / Central IAM Enterprise Integration Specification v2.19.0 Full Compliance  
+**อัปเดตล่าสุด:** 27 ธันวาคม 2026  
+**สถานะโปรเจกต์:** Production Ready / Central IAM Enterprise Integration Specification v2.20.0 Full Compliance  
 **Git Branch:** `main` (Synced with `origin/main` — Base Commit `fc8467b`)
 
 ---
@@ -254,7 +254,13 @@ WorkSync/
 
 ## 🔍 6. ประวัติการแก้ปัญหาและการอัปเกรดล่าสุด (Incident & Upgrade Log)
 
-### 1. Upgrade v2.17.0 → v2.19.0 (16 ธันวาคม 2026 — Commits `fcd2da1`, `fc8467b`)
+### 1.1 Upgrade v2.19.0 → v2.20.0 (27 ธันวาคม 2026)
+- **Phase 1 (Schema, Event Taxonomy & Missing Call Sites):** เพิ่ม `event_id` และ `severity` (+ Indexes) บน `transaction_logs` แบบ Additive, สร้าง `api/src/common/event-taxonomy.util.ts` (`resolveEventMetadata`, `redactSecretsForLog`, `toCefSeverity`), และเติม `recordLog()` ที่ขาด (`4624`/`4625` Local/AD Login, `4634` Manual Logout, `4625` SSO Inactive Denied, `4720`/`4722`/`4724`/`4725`/`4726`/`4728`/`4738` User Lifecycle, `5501` Daily Digest, `5502` Telegram Announce/Test)
+- **Phase 2 (Centralized Spoke-to-CIAM Log Ingestion):** สร้าง `CiamLogShipperService` (Non-blocking Micro-Batch Queue + Circuit Breaker + Secret Redaction + SSRF `safeFetch` + `external_event_id` Idempotency) ส่งไปยัง `POST {ciam_base_url}/api/v1/logs/ingest` ควบคุมผ่าน `system_settings` (`ciam_app_code`, `ciam_log_shipping_enabled`)
+- **Phase 3 (Expandable Audit Explorer, Export & Auditor Isolation):** สร้าง `TransactionLogsController` (`GET /api/v1/audit-logs`, `GET /api/v1/audit-logs/export?format=csv|json|cef`), `AuditLogExplorer.tsx` (Expandable Drawer + Multi-Filter + Export), หน้า `/audit-logs` แยกเฉพาะสำหรับ `ADMIN` + `AUDITOR` (ซ่อน Settings/Users/Announce จาก `AUDITOR` 100%), เปิด `/admin/login-logs` แบบ Read-Only ให้ `AUDITOR`, และลดข้อมูล `GET /api/ai/status` เหลือ `{ enabled }`
+- **Phase 4 (Handshake & Docs-as-Code):** ปรับ `CIAM_FRAMEWORK_VERSION` เป็น `'2.20.0'` และอัปเดต `docs/blueprint/01..05.md` + `HANDOFF.md`
+
+### 1.2 Upgrade v2.17.0 → v2.19.0 (16 ธันวาคม 2026 — Commits `fcd2da1`, `fc8467b`)
 - **Entry-Origin-Aware Logout & Strict Local Logout Isolation (`v2.19.0`):** ปรับ `auth/start`, `login`, `auth/callback` และ `lib/auth.ts` ให้บันทึก `app_auth_provider` (`sso` | `local`) + `app_launch_origin` (`portal` | `direct`) พร้อมแนบใน JWT, ลบ `else -> ciamPortalUrl` และใช้ Positive-Check Routing ครบ 3 กรณีตามหมวด 5.3/10.6 และอัปเดต Handshake เป็น `"framework_version": "2.19.0"`
 - **OWASP API Security Top 10 (2023) Hardening (`v2.18.0` / หมวด J):** เพิ่ม `safe-fetch.util.ts` (SSRF + `redirect: 'manual'` + `escapeHtml` + `constantTimeEqual`), `rate-limit.guard.ts`, `all-exceptions.filter.ts`, `roles.guard.ts` (`AUDITOR` Read-Only); ปิดช่องโหว่ BOLA/BOPLA/JWT ใน `UsersController`, `CommentsController`, `TasksController` (`@Sse` + Upload Filter), `CiamM2mGuard` และ `POST /auth/logout`; เพิ่ม PIN Lockout + ห้าม `ADMIN` ใช้ PIN; ตั้ง CORS Allowlist, Body Limit `2MB`, Pagination Cap `<= 100` (พร้อม Frontend Auto-Paging), Security Headers (NestJS + Next.js + Traefik), ถอด Dead Route `/api/auth/lookup-email` + Secret Env ใน `next.config.js` และถอด Hardcoded `AD_SECRET_KEY` Fallback (ต้องระบุใน `.env` หากใช้ Break-Glass AD)
 - **Hotfix (`fc8467b`):** แก้ปัญหา NestJS `UnknownDependenciesException` ที่ทำให้ `worksync-api` คืน HTTP 500 ตอน Ping/Sync โดยเพิ่ม `@Global()` ให้ `TransactionLogsModule` เพื่อให้ `RateLimitGuard` Resolve `TransactionLogsService` ได้ทุกโมดูล และแยก `app.use('/uploads', ...)` ใน `main.ts` ออกเป็น 2 ชั้น

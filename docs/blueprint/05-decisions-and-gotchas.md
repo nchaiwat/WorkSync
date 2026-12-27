@@ -22,6 +22,11 @@
      2. **Cryptographic & Device Binding:** PIN ถูก Hash ด้วย `bcrypt` (Salt Rounds 10) และต้องตรงกับ `device_token` ที่ผูกไว้
      3. **Lockout & Rate Limit:** กรอก PIN ผิด 5 ครั้งติดต่อกัน → ล็อกบัญชีชั่วคราว 15 นาที ควบคู่ IP Rate Limit (10 req/min)
      4. **Audit Trail:** บันทึกทุกความพยายาม (`PIN_LOGIN_SUCCESS`, `PIN_LOGIN_FAILED`, `PIN_LOCKED`, `PIN_ADMIN_FORBIDDEN`) พร้อม `ip_address` ลงตาราง `transaction_logs`
+9. **Windows-Aligned Event IDs, Non-Blocking Log Shipping & Strict Admin-Only Settings (`v2.20.0` หมวด K):**
+   - **Additive Schema:** เพิ่มเฉพาะคอลัมน์ `event_id` (Nullable `Int`) และ `severity` (`String`, default `'INFO'`) พร้อม Indexes บน `transaction_logs` เพื่อไม่กระทบข้อมูลเดิมบน Production
+   - **Non-Blocking Micro-Batch Shipper:** `CiamLogShipperService` ส่ง Log ไปยัง `POST {ciam_base_url}/api/v1/logs/ingest` แบบ Fire-and-Forget (Micro-Batch `2.5s` / `50` items, สูงสุด `100`/batch, Queue cap `500`), ทำ Secret Redaction ซ้ำก่อนส่ง, ใช้ `safeFetch` (`timeoutMs: 2500`, `redirect: 'manual'`), และมี Circuit Breaker (5 failures → 60s cooldown) พร้อมสวิตช์เปิด/ปิด `ciam_log_shipping_enabled` แบบ Zero-Restart
+   - **Avoid Circular DI:** `CiamLogShipperService` อ่านคอนฟิกจาก `PrismaService` โดยตรง (ไม่ Inject `SettingsService`) และให้ `SettingsService.refreshCache()` เรียก `invalidateConfigCache()` แบบทางเดียว
+   - **Strict Admin-Only Settings & Auditor Isolation:** แยกหน้า `/audit-logs` (พร้อมแท็บ System Blueprint) สำหรับ `ADMIN` + `AUDITOR` โดยไม่เรียก `/api/settings/*` และซ่อนเมนู Settings/Users/Announce จาก `AUDITOR` 100% รวมถึงลดข้อมูลจาก `GET /api/ai/status` ให้เหลือเฉพาะ `{ enabled }`
 
 ---
 
